@@ -114,6 +114,12 @@ async function shellAction(e: IpcMainInvokeEvent, action: ShellAction, args: Rec
     case 'openDataDir':
       await shell.openPath(core.dataDir);
       return null;
+    case 'openExternal': {
+      const url = typeof args.url === 'string' ? args.url : '';
+      if (!/^(https?:|mailto:)/i.test(url)) throw new Error('http, https, mailto 주소만 열 수 있습니다.');
+      await shell.openExternal(url);
+      return null;
+    }
     case 'quit':
       quit();
       return null;

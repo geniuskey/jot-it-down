@@ -103,9 +103,11 @@
 
   async function select(id: number, opts: { highlight?: string | null } = {}) {
     if (id !== selectedId) await editor?.flush();
-    highlight = opts.highlight ?? null;
+    highlight = null;
     selectedId = id;
     await loadDetail(id);
+    // 새 메모 본문이 들어온 뒤에 강조해야 이전 메모 본문에서 찾지 않는다.
+    if (selectedId === id) highlight = opts.highlight ?? null;
     await tick();
     listEl?.querySelector<HTMLElement>(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
   }

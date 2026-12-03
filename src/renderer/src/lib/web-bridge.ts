@@ -73,6 +73,9 @@ export function createWebBridge(view: string): Bridge {
           }
           location.href = '/api/export';
           return ok({ path: '브라우저 다운로드', count: -1 });
+        case 'openExternal':
+          if (typeof args.url === 'string' && /^(https?:|mailto:)/i.test(args.url)) window.open(args.url, '_blank', 'noopener');
+          return ok();
         case 'shortcutStatus': {
           const note = { registered: false, error: '브라우저 미리보기에서는 전역 단축키를 쓸 수 없습니다.' };
           return ok({ capture: { accelerator: '', ...note }, search: { accelerator: '', ...note } });

@@ -10,7 +10,36 @@ function heading(memo: Memo): string {
   return truncateCp((memo.title ?? firstLine(memo.body)).replace(/\s+/g, ' ').trim(), 80) || `메모 ${memo.id}`;
 }
 
-/** 모든 메모를 Markdown 파일 하나로. 원문은 그대로 두고 메모마다 시각과 태그를 적는다. */
+/**
+ * 파일 하나로 모을 때 메모 안의 제목(#)을 두 단계 낮춘다: 메모마다 `##` 제목 아래에 들어가도록.
+ * 코드 울타리(``` ~~~) 안은 건드리지 않는다. 6단계를 넘으면 6단계로 둔다.
+ */
+export function demoteHeadings(body: string, by = 2): string {
+  let fence: string | null = null;
+  return body
+    .split('\n')
+    .map((line) => {
+      const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) {
+        if (!fence) fence = f[1];
+        else if (f[1][0] === fence[0] && f[1].length >= fence.length && !line.trim().slice(f[1].length).trim()) fence = null;
+        return line;
+      }
+      if (fence) return line;
+      const h = /^( {0,3})(#{1,6})([ \t]|$)/.exec(line);
+      if (!h) return line;
+      const level = Math.min(6, h[2].length + by);
+      return h[1] + '#'.repeat(level) + line.slice(h[1].length + h[2].length);
+    })
+    .join('\n');
+}
+
+/** Obsidian 등에서 쓰는 태그 이름: 공백은 _ 로. */
+function tagWord(name: string): string {
+  return name.replace(/\s+/g, '_');
+}
+
+/** 모든 메모를 Markdown 파일 하나로. 메모마다 시각과 태그를 적고, 본문 안 제목만 두 단계 낮춘다. */
 export function renderSingle(rows: Row[], exportedAt: number): string {
   const out: string[] = [];
   out.push('# 일단적어 메모 내보내기', '');
@@ -21,8 +50,8 @@ export function renderSingle(rows: Row[], exportedAt: number): string {
     out.push(`- 번호: ${memo.id}`);
     out.push(`- 작성: ${isoLocal(memo.createdAt)}`);
     out.push(`- 수정: ${isoLocal(memo.updatedAt)}`);
-    out.push(`- 태그: ${tags.length ? tags.map((t) => `#${t.name.replace(/\s+/g, '_')}`).join(' ') : '(없음)'}`);
-    out.push('', memo.body, '');
+    out.push(`- 태그: ${tags.length ? tags.map((t) => `#${tagWord(t.name)}`).join(' ') : '(없음)'}`);
+    out.push('', demoteHeadings(memo.body), '');
   }
   return out.join('\n');
 }
@@ -31,7 +60,7 @@ function yamlString(s: string): string {
   return JSON.stringify(s);
 }
 
-/** 메모 하나를 front matter 가 있는 Markdown 으로(Obsidian 등에서 바로 읽힘). */
+/** 메모 하나를 front matter 가 있는 Markdown 으로(Obsidian 등에서 바로 읽힘). 본문은 적은 그대로. */
 export function renderMemoFile(memo: Memo, tags: TagRef[]): string {
   const fm = [
     '---',
@@ -39,7 +68,7 @@ export function renderMemoFile(memo: Memo, tags: TagRef[]): string {
     ...(memo.title ? [`title: ${yamlString(memo.title)}`] : []),
     `created: ${isoLocal(memo.createdAt)}`,
     `updated: ${isoLocal(memo.updatedAt)}`,
-    `tags: [${tags.map((t) => yamlString(t.name)).join(', ')}]`,
+    `tags: [${tags.map((t) => yamlString(tagWord(t.name))).join(', ')}]`,
     '---',
     '',
   ];

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import type { AiStatus, MemoDetail } from '@shared/types.ts';
-  import { ApiError, errorMessage, isMac, rpc } from '../lib/bridge.ts';
+  import { ApiError, errorMessage, isMac, rpc, shell } from '../lib/bridge.ts';
   import { firstLine, fullDate, shortDate, displayTitle } from '../lib/format.ts';
   import { composing, mod } from '../lib/keys.ts';
+  import { isExternalUrl, renderMarkdown, toggleTask } from '../lib/markdown.ts';
+  import { handleListEnter } from '../lib/mdedit.ts';
 
   interface Props {
     detail: MemoDetail;
@@ -21,7 +23,10 @@
   let tagInput = $state('');
   let saveState = $state<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   let saveError = $state('');
+  /** false: Markdown 으로 보여 주기, true: 원문 고치기 */
+  let editing = $state(false);
   let textarea: HTMLTextAreaElement;
+  let viewEl = $state<HTMLDivElement>();
 
   let memoId: number | null = null;
   let dirty = false;
@@ -31,6 +36,7 @@
 
   const memo = $derived(detail.memo);
   const modKey = isMac ? '⌘' : 'Ctrl';
+  const html = $derived(renderMarkdown(body));
 
   $effect(() => {
     const d = detail;
@@ -52,8 +58,10 @@
       saveState = 'saved';
       saveError = '';
       tagInput = '';
+      editing = false;
       void tick().then(() => {
         if (textarea) textarea.scrollTop = 0;
+        if (viewEl) viewEl.scrollTop = 0;
       });
     } else {
       // 같은 메모가 새로 고쳐짐(AI 제목·태그 등): 쓰고 있는 본문은 건드리지 않는다.
@@ -67,15 +75,94 @@
     const term = q.split(/\s+/).filter(Boolean).sort((a, b) => b.length - a.length)[0];
     if (!term || !textarea) return onhighlightdone();
     const idx = body.toLowerCase().indexOf(term.toLowerCase());
-    if (idx >= 0) {
-      textarea.focus();
-      textarea.setSelectionRange(idx, idx + term.length);
-      // 선택한 줄이 보이도록 대략적인 위치로 스크롤
-      const line = body.slice(0, idx).split('\n').length - 1;
-      const lh = parseFloat(getComputedStyle(textarea).lineHeight) || 26;
-      textarea.scrollTop = Math.max(0, line * lh - textarea.clientHeight / 3);
-    }
+    if (idx >= 0) await edit(idx, idx + term.length);
     onhighlightdone();
+  }
+
+  /** 원문 고치기로 바꾸고 [start, end) 를 선택한다. */
+  async function edit(start = body.length, end = start) {
+    editing = true;
+    await tick();
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    // 선택한 줄이 보이도록 대략적인 위치로 스크롤
+    const line = body.slice(0, start).split('\n').length - 1;
+    const lh = parseFloat(getComputedStyle(textarea).lineHeight) || 26;
+    textarea.scrollTop = Math.max(0, line * lh - textarea.clientHeight / 3);
+  }
+
+  function view() {
+    editing = false;
+    void flush();
+  }
+
+  /** 보기에서 누른 자리에 해당하는 원문 위치(대략). */
+  function offsetAt(e: MouseEvent): number {
+    const block = (e.target as HTMLElement).closest<HTMLElement>('[data-line]');
+    if (!block) return body.length;
+    const lines = body.split('\n');
+    const lineNo = Math.min(Number(block.dataset.line) || 0, lines.length - 1);
+    let base = 0;
+    for (let i = 0; i < lineNo; i++) base += lines[i].length + 1;
+    // 누른 글자 앞뒤 몇 글자를 원문에서 찾아 커서를 맞춘다.
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+    if (pos && pos.offsetNode.nodeType === Node.TEXT_NODE) {
+      const text = pos.offsetNode.textContent ?? '';
+      const before = text.slice(Math.max(0, pos.offset - 16), pos.offset);
+      const after = text.slice(pos.offset, pos.offset + 16);
+      const i = before ? body.indexOf(before, base) : -1;
+      if (i >= 0) return i + before.length;
+      const j = after ? body.indexOf(after, base) : -1;
+      if (j >= 0) return j;
+    }
+    return base + lines[lineNo].length;
+  }
+
+  function onViewClick(e: MouseEvent) {
+    const target = e.target as HTMLElement;
+    // 할 일 체크: 원문의 [ ] ↔ [x] 를 바꾸고 바로 저장한다.
+    if (target instanceof HTMLInputElement && target.dataset.taskLine != null) {
+      e.preventDefault();
+      const next = toggleTask(body, Number(target.dataset.taskLine));
+      if (next != null) {
+        body = next;
+        dirty = true;
+        void flush();
+      }
+      return;
+    }
+    const link = target.closest('a');
+    if (link) {
+      e.preventDefault();
+      const href = link.getAttribute('href') ?? '';
+      if (isExternalUrl(href)) void shell('openExternal', { url: href }).catch((err) => onerror(errorMessage(err)));
+      return;
+    }
+    // 글자를 끌어 고르는 중(복사하려고)이면 고치기로 바꾸지 않는다.
+    if (window.getSelection()?.toString()) return;
+    void edit(offsetAt(e));
+  }
+
+  function onViewKey(e: KeyboardEvent) {
+    if (e.key === 'Enter' && e.target === e.currentTarget) {
+      e.preventDefault();
+      void edit();
+    }
+  }
+
+  function onBodyKey(e: KeyboardEvent) {
+    if (handleListEnter(e, textarea)) return;
+    if (e.key === 'Escape' && !composing(e)) {
+      e.preventDefault();
+      view();
+      void tick().then(() => viewEl?.focus());
+    }
+  }
+
+  function onBodyBlur() {
+    void flush();
+    // 창이 뒤로 갈 때는 그대로 두고, 창 안에서 다른 곳을 누르면 보기로 돌아간다.
+    if (document.hasFocus()) editing = false;
   }
 
   function onBodyInput() {
@@ -194,6 +281,10 @@
     if (mod(e) && e.code === 'KeyS') {
       e.preventDefault();
       void flush();
+    } else if (mod(e) && e.code === 'KeyE') {
+      e.preventDefault();
+      if (editing) view();
+      else void edit();
     }
   }
 
@@ -227,6 +318,15 @@
       {#if memo.titleSource === 'ai' && memo.title}
         <span class="badge ai" title="AI가 붙인 제목이에요. 고치면 그대로 유지돼요.">AI 제목</span>
       {/if}
+      <button
+        class="btn small ghost"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => (editing ? view() : void edit())}
+        title={`${editing ? 'Markdown으로 보기' : '원문 고치기'} (${modKey}+E)`}
+        data-testid="toggle-edit"
+      >
+        {editing ? '보기' : '편집'}
+      </button>
       <button class="btn small ghost danger" onclick={() => ondelete(memo.id)} title="메모 삭제" data-testid="delete">
         삭제
       </button>
@@ -243,13 +343,35 @@
     </div>
   </header>
 
+  {#if !editing}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="md view"
+      bind:this={viewEl}
+      onclick={onViewClick}
+      onkeydown={onViewKey}
+      role="article"
+      tabindex="-1"
+      aria-label="본문 (누르면 고칠 수 있어요)"
+      data-testid="editor-view"
+    >
+      {#if body.trim()}
+        {@html html}
+      {:else}
+        <p class="empty">비어 있어요. 눌러서 적으세요.</p>
+      {/if}
+    </div>
+  {/if}
   <textarea
+    class:hidden={!editing}
     bind:this={textarea}
     bind:value={body}
     oninput={onBodyInput}
-    onblur={() => void flush()}
+    onkeydown={onBodyKey}
+    onblur={onBodyBlur}
     spellcheck="false"
-    aria-label="본문"
+    aria-label="본문 (Markdown)"
+    placeholder="Markdown으로 적을 수 있어요: # 제목, - 목록, - [ ] 할 일, **굵게**"
     data-testid="editor-body"
   ></textarea>
 
@@ -366,6 +488,20 @@
   }
   .save.err {
     color: var(--danger);
+  }
+  .view {
+    flex: 1;
+    min-height: 120px;
+    overflow-y: auto;
+    padding: 8px 22px 16px;
+    cursor: text;
+    outline: none;
+  }
+  .view .empty {
+    color: var(--faint);
+  }
+  textarea.hidden {
+    display: none;
   }
   textarea {
     flex: 1;

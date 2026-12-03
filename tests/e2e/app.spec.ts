@@ -144,6 +144,79 @@ test('메모를 고치면 새 내용으로 검색되고, 지우면 빠지며 되
   await L.main.screenshot({ path: `${shots}/main.png` });
 });
 
+test('Markdown 으로 적으면 목록을 이어 주고, 메모 화면에서 보기·할 일 체크·고치기를 한다', async () => {
+  // 링크는 실제 브라우저 대신 기록만 한다.
+  await L.app.evaluate(({ shell }) => {
+    (globalThis as { __opened?: string[] }).__opened = [];
+    shell.openExternal = async (url: string) => {
+      (globalThis as unknown as { __opened: string[] }).__opened.push(url);
+    };
+  });
+
+  await jot(L.app, 'openCapture');
+  const input = L.capture.getByTestId('capture-input');
+  await expect(input).toHaveValue('');
+  const k = L.capture.keyboard;
+  await k.insertText('# 장보기');
+  await k.press('Enter');
+  await k.insertText('- [ ] 우유');
+  await k.press('Enter'); // 다음 줄에 "- [ ] " 를 이어 준다
+  await k.insertText('달걀');
+  await k.press('Enter');
+  await k.press('Enter'); // 빈 항목: 표시를 지우고 목록을 끝낸다
+  await k.press('Enter');
+  await k.insertText('자세한 건 https://example.com/list 참고');
+  const body = '# 장보기\n- [ ] 우유\n- [ ] 달걀\n\n자세한 건 https://example.com/list 참고';
+  await expect(input).toHaveValue(body);
+  await k.press('ControlOrMeta+z'); // 실행 취소도 평소처럼 된다
+  await expect(input).not.toHaveValue(body);
+  await k.press('ControlOrMeta+Shift+z');
+  await expect(input).toHaveValue(body);
+  await k.press('Control+Enter');
+  await expect.poll(() => visible(L.app, 'capture')).toBe(false);
+
+  const id = (await core<{ items: { id: number; preview: string }[] }>(L.app, 'memo.list')).items[0].id;
+  await jot(L.app, 'showMain', id);
+  // 목록에는 Markdown 표시를 뺀 제목이 보인다.
+  await expect(L.main.getByTestId('memo-list')).toContainText('장보기');
+  await expect(L.main.getByTestId('memo-list')).not.toContainText('# 장보기');
+
+  const view = L.main.getByTestId('editor-view');
+  await expect(view.locator('h1')).toHaveText('장보기');
+  await expect(view.locator('input.task-box')).toHaveCount(2);
+  await L.main.screenshot({ path: `${shots}/main-markdown.png` });
+
+  // 체크하면 원문의 [ ] 가 [x] 로 바뀌어 저장된다.
+  await view.locator('input.task-box').first().click();
+  await expect.poll(async () => (await core<{ memo: { body: string } }>(L.app, 'memo.get', { id })).memo.body).toContain(
+    '- [x] 우유',
+  );
+  await expect(view.locator('input.task-box').first()).toBeChecked();
+
+  // 링크는 기본 브라우저로 연다.
+  await view.locator('a').click();
+  await expect.poll(() => L.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened)).toEqual([
+    'https://example.com/list',
+  ]);
+  await expect(view).toBeVisible();
+
+  // 글을 누르면 그 자리에서 원문을 고치고, Esc 로 다시 보기로 돌아간다.
+  await view.getByText('달걀').click();
+  const editorBody = L.main.getByTestId('editor-body');
+  await expect(editorBody).toBeFocused();
+  const caretLine = await editorBody.evaluate((el: HTMLTextAreaElement) => el.value.slice(0, el.selectionStart).split('\n').length);
+  expect(caretLine).toBe(3);
+  await L.main.keyboard.press('End');
+  await L.main.keyboard.press('Enter');
+  await L.main.keyboard.insertText('빵');
+  await expect(editorBody).toHaveValue(/- \[ \] 달걀\n- \[ \] 빵\n/);
+  await L.main.keyboard.press('Escape');
+  await expect(view.locator('input.task-box')).toHaveCount(3);
+  await expect.poll(async () => (await core<{ memo: { body: string } }>(L.app, 'memo.get', { id })).memo.body).toContain(
+    '- [ ] 빵',
+  );
+});
+
 test('설정에서 단축키 상태를 확인하고 바꿀 수 있다', async () => {
   await L.main.getByTestId('open-settings').click();
   await expect(L.main.getByTestId('settings')).toBeVisible();

@@ -1,3 +1,4 @@
+import { firstPlainLine, plainPreview } from '../shared/plain.ts';
 import type { Segment } from '../shared/types.ts';
 
 /** 저장 전 본문 정리: 줄바꿈을 LF로, 앞쪽 빈 줄과 끝 공백만 걷어 낸다. 내용은 그대로 둔다. */
@@ -178,13 +179,14 @@ export function buildSnippet(body: string, ranges: Range[], opts: { before?: num
   return out;
 }
 
+/** 목록 미리보기: Markdown 표시를 걷어 낸 한 줄. */
 export function preview(body: string, max = 140): string {
-  return truncateCp(body.replace(/\s+/gu, ' ').trim(), max);
+  return plainPreview(body, max);
 }
 
+/** 제목 대신 쓰는 첫 줄: Markdown 표시(# - [ ] > 등)를 걷어 낸다. */
 export function firstLine(body: string, max = 80): string {
-  const line = body.split('\n').find((l) => l.trim()) ?? '';
-  return truncateCp(line.trim(), max);
+  return firstPlainLine(body, max);
 }
 
 /** 한 줄로 만들고 길이를 자른다. */

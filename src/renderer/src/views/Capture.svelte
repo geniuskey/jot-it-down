@@ -4,6 +4,7 @@
   import { ApiError, errorMessage, isMac, onCoreEvent, onSignal, rpc, shell } from '../lib/bridge.ts';
   import { displayTitle, firstLine, shortDate } from '../lib/format.ts';
   import { composing, mod } from '../lib/keys.ts';
+  import { handleListEnter } from '../lib/mdedit.ts';
 
   let body = $state('');
   let drafts = $state<Draft[]>([]);
@@ -254,6 +255,7 @@
     bind:this={textarea}
     bind:value={body}
     oninput={scheduleDraft}
+    onkeydown={(e) => !imeActive && handleListEnter(e, textarea)}
     oncompositionstart={() => (imeActive = true)}
     oncompositionend={onCompositionEnd}
     placeholder="일단 적어."

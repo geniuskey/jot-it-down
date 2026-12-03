@@ -30,6 +30,19 @@
       <li>한글 조합 중 <kbd>Enter</kbd>는 글자 확정일 뿐, 저장하지 않아요.</li>
     </ul>
 
+    <h3>Markdown</h3>
+    <ul>
+      <li>
+        <code># 제목</code> <code>- 목록</code> <code>1. 번호</code> <code>- [ ] 할 일</code> <code>**굵게**</code>
+        <code>`코드`</code> <code>&gt; 인용</code>, 링크를 쓸 수 있어요. 몰라도 적은 줄바꿈 그대로 보여요.
+      </li>
+      <li>목록 줄에서 <kbd>Enter</kbd>를 누르면 다음 표시를 이어 주고, 빈 항목에서 한 번 더 누르면 목록이 끝나요.</li>
+      <li>
+        메모 목록 창에서는 적용된 모양으로 보여요. 글을 누르면 그 자리에서 고치고, <kbd>Esc</kbd>로 다시 보기. 할 일
+        체크박스는 눌러서 체크해요. <kbd>{modKey}</kbd>+<kbd>E</kbd>로 편집/보기를 바꿔요.
+      </li>
+    </ul>
+
     <h3>검색</h3>
     <ul>
       <li>어디서든 <kbd>{formatAccelerator(settings.shortcuts.search, isMac)}</kbd> → 기억나는 글자 몇 개를 입력</li>

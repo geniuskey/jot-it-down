@@ -1,3 +1,5 @@
+import { firstPlainLine } from '@shared/plain.ts';
+
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
 function time(d: Date): string {
@@ -30,10 +32,9 @@ export function fullDate(ms: number): string {
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]}) ${time(d)}`;
 }
 
+/** 제목 대신 쓰는 첫 줄: Markdown 표시(# - [ ] > 등)를 걷어 낸다. */
 export function firstLine(body: string, max = 80): string {
-  const line = body.split('\n').find((l) => l.trim()) ?? '';
-  const t = line.trim();
-  return [...t].length > max ? [...t].slice(0, max).join('') + '…' : t;
+  return firstPlainLine(body, max);
 }
 
 export function displayTitle(m: { title: string | null; preview?: string; body?: string; firstLine?: string }): string {

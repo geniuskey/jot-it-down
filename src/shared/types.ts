@@ -194,6 +194,8 @@ export interface ShellActions {
   exportMarkdown: { args: { mode: 'single' | 'folder' }; result: ExportResult | null };
   shortcutStatus: { args: Record<string, never>; result: ShortcutStatus };
   openDataDir: { args: Record<string, never>; result: null };
+  /** 메모 안 링크를 기본 브라우저로 연다(http·https·mailto 만). */
+  openExternal: { args: { url: string }; result: null };
   quit: { args: Record<string, never>; result: null };
 }
 
