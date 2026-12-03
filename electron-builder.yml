@@ -1,0 +1,43 @@
+appId: com.geniuskey.jotitdown
+productName: 일단적어
+executableName: JotItDown
+copyright: Copyright © 2026 Euiyun Edwin Kim
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - resources/**
+  - package.json
+asar: true
+# 배포본(설치 폴더·zip) 맨 위에 시작 안내를 함께 넣는다.
+extraFiles:
+  - from: docs/GUIDE.md
+    to: 시작 안내.md
+# 한국어·영어 외 Chromium 언어 파일은 뺀다(약 45MB 절약).
+electronLanguages: [ko, en-US]
+# 실행에 필요한 node_modules 가 없다(데이터베이스는 Electron 내장 node:sqlite).
+npmRebuild: false
+win:
+  icon: resources/icon.png
+  # zip(설치 없이 압축만 풀어 실행)에 쓰는 이름. 설치본 이름은 nsis 에서 따로 정한다.
+  artifactName: JotItDown-${version}-win-x64-portable.${ext}
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 일단적어
+  artifactName: JotItDown-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false
+mac:
+  target: dir
+  icon: resources/icon.png
+toolsets:
+  # 1.2.1: makensis 3.12 통합 번들(Apple Silicon Mac 에서도 설치본을 만들 수 있다)
+  nsis: "1.2.1"

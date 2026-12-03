@@ -1,0 +1,35 @@
+{
+  "name": "jot-it-down",
+  "productName": "일단적어",
+  "version": "0.1.0",
+  "description": "일단 적어. 나중에 몇 글자면 찾아. — Windows용 개인 메모 앱",
+  "author": "Euiyun Edwin Kim",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "check": "tsc -p tsconfig.json --noEmit && svelte-check --tsconfig ./tsconfig.json --threshold error",
+    "test": "vitest run",
+    "test:ollama": "OLLAMA_E2E=1 vitest run tests/core/ollama.e2e.test.ts",
+    "test:e2e": "npm run build && playwright test",
+    "preview:web": "npm run build && node src/web/server.ts",
+    "icons": "electron scripts/make-icons.mjs",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^24.0.0",
+    "electron": "45.6.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "svelte": "^5.60.0",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

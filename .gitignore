@@ -1,0 +1,8 @@
+node_modules/
+out/
+release/
+.data/
+test-results/
+playwright-report/
+*.log
+.DS_Store
