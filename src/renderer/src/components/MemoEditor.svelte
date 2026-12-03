@@ -4,7 +4,7 @@
   import { ApiError, errorMessage, isMac, rpc, shell } from '../lib/bridge.ts';
   import { firstLine, fullDate, shortDate, displayTitle } from '../lib/format.ts';
   import { composing, mod } from '../lib/keys.ts';
-  import { isExternalUrl, renderMarkdown, toggleTask } from '../lib/markdown.ts';
+  import { isExternalUrl, renderMarkdown, sourceOffsetAt, toggleTask } from '../lib/markdown.ts';
   import { handleListEnter } from '../lib/mdedit.ts';
 
   interface Props {
@@ -96,28 +96,6 @@
     void flush();
   }
 
-  /** 보기에서 누른 자리에 해당하는 원문 위치(대략). */
-  function offsetAt(e: MouseEvent): number {
-    const block = (e.target as HTMLElement).closest<HTMLElement>('[data-line]');
-    if (!block) return body.length;
-    const lines = body.split('\n');
-    const lineNo = Math.min(Number(block.dataset.line) || 0, lines.length - 1);
-    let base = 0;
-    for (let i = 0; i < lineNo; i++) base += lines[i].length + 1;
-    // 누른 글자 앞뒤 몇 글자를 원문에서 찾아 커서를 맞춘다.
-    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
-    if (pos && pos.offsetNode.nodeType === Node.TEXT_NODE) {
-      const text = pos.offsetNode.textContent ?? '';
-      const before = text.slice(Math.max(0, pos.offset - 16), pos.offset);
-      const after = text.slice(pos.offset, pos.offset + 16);
-      const i = before ? body.indexOf(before, base) : -1;
-      if (i >= 0) return i + before.length;
-      const j = after ? body.indexOf(after, base) : -1;
-      if (j >= 0) return j;
-    }
-    return base + lines[lineNo].length;
-  }
-
   function onViewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;
     // 할 일 체크: 원문의 [ ] ↔ [x] 를 바꾸고 바로 저장한다.
@@ -140,7 +118,7 @@
     }
     // 글자를 끌어 고르는 중(복사하려고)이면 고치기로 바꾸지 않는다.
     if (window.getSelection()?.toString()) return;
-    void edit(offsetAt(e));
+    void edit(sourceOffsetAt(body, e));
   }
 
   function onViewKey(e: KeyboardEvent) {
@@ -269,6 +247,23 @@
     }
   }
 
+  async function openSticky() {
+    await flush();
+    try {
+      await shell('openSticky', { memoId: memo.id });
+    } catch (e) {
+      onerror(errorMessage(e));
+    }
+  }
+
+  async function removeSticky() {
+    try {
+      await rpc('sticky.remove', { memoId: memo.id });
+    } catch (e) {
+      onerror(errorMessage(e));
+    }
+  }
+
   async function retryAi() {
     try {
       await rpc('ai.retry', { id: memo.id });
@@ -320,6 +315,14 @@
       {/if}
       <button
         class="btn small ghost"
+        onclick={() => void openSticky()}
+        title="바탕화면에 포스트잇처럼 붙여 둬요"
+        data-testid="open-sticky"
+      >
+        {memo.sticky?.open ? '스티커 앞으로' : '스티커로 띄우기'}
+      </button>
+      <button
+        class="btn small ghost"
         onmousedown={(e) => e.preventDefault()}
         onclick={() => (editing ? view() : void edit())}
         title={`${editing ? 'Markdown으로 보기' : '원문 고치기'} (${modKey}+E)`}
@@ -334,6 +337,12 @@
     <div class="meta">
       <span title="작성 시각">작성 {fullDate(memo.createdAt)}</span>
       {#if memo.updatedAt !== memo.createdAt}<span title="수정 시각">· 수정 {fullDate(memo.updatedAt)}</span>{/if}
+      {#if memo.sticky}
+        <span class="sticky-chip" data-note={memo.sticky.color} data-testid="sticky-chip">
+          <span class="note-dot"></span>스티커 메모{memo.sticky.open ? '' : ' (닫힘)'}
+          <button class="chip-x" onclick={() => void removeSticky()} title="스티커 떼기: 보통 메모로 돌아가요" aria-label="스티커 떼기">×</button>
+        </span>
+      {/if}
       <span class="save" class:err={saveState === 'error'} data-testid="save-state">
         {#if saveState === 'saving'}<span class="spin"></span> 저장 중
         {:else if saveState === 'dirty'}고치는 중…
@@ -481,6 +490,12 @@
     margin-top: 4px;
     font-size: 12.5px;
     color: var(--muted);
+  }
+  .sticky-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 4px;
   }
   .save {
     margin-left: auto;

@@ -2,6 +2,8 @@
 //! - capture: 빈 입력창(테두리 없음, 항상 위)
 //! - search: 검색 팔레트(포커스를 잃으면 숨김)
 //! - main: 최근 메모·편집·설정
+//!
+//! 스티커 메모 창은 그때그때 만든다(stickies.rs).
 
 use serde_json::{json, Value};
 use tauri::webview::NewWindowResponse;
@@ -49,14 +51,18 @@ struct Spec {
     palette: bool,
 }
 
-fn create<R: Runtime>(app: &AppHandle<R>, spec: Spec, browser_args: Option<&str>) -> tauri::Result<WebviewWindow<R>> {
-    let url = format!("index.html?view={}&platform={}", spec.label, platform());
+/// 앱 화면 창의 공통 설정: 주소, 숨긴 채 만들기, 링크는 기본 브라우저로.
+/// `browser_args` 는 모든 창이 같아야 한다(WebView2 는 한 환경을 함께 쓴다).
+pub fn builder<'a, R: Runtime>(
+    app: &'a AppHandle<R>,
+    label: &str,
+    query: &str,
+    browser_args: Option<&str>,
+) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
+    let url = format!("index.html?{query}&platform={}", platform());
     let nav_app = app.clone();
     let new_app = app.clone();
-    let mut b = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(url.into()))
-        .title(spec.title)
-        .inner_size(spec.size.0, spec.size.1)
-        .min_inner_size(spec.min.0, spec.min.1)
+    let mut b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
         .visible(false)
         .focused(false)
         // 글을 끌어다 놓는 HTML 기본 동작을 살린다(파일 놓기는 쓰지 않는다).
@@ -76,6 +82,17 @@ fn create<R: Runtime>(app: &AppHandle<R>, spec: Spec, browser_args: Option<&str>
             open_outside(&new_app, &url);
             NewWindowResponse::Deny
         });
+    if let Some(args) = browser_args {
+        b = b.additional_browser_args(args);
+    }
+    b
+}
+
+fn create<R: Runtime>(app: &AppHandle<R>, spec: Spec, browser_args: Option<&str>) -> tauri::Result<WebviewWindow<R>> {
+    let mut b = builder(app, spec.label, &format!("view={}", spec.label), browser_args)
+        .title(spec.title)
+        .inner_size(spec.size.0, spec.size.1)
+        .min_inner_size(spec.min.0, spec.min.1);
     if spec.palette {
         b = b
             .decorations(false)
@@ -86,9 +103,6 @@ fn create<R: Runtime>(app: &AppHandle<R>, spec: Spec, browser_args: Option<&str>
             .center();
     } else {
         b = b.center();
-    }
-    if let Some(args) = browser_args {
-        b = b.additional_browser_args(args);
     }
     b.build()
 }
@@ -131,7 +145,7 @@ fn place<R: Runtime>(app: &AppHandle<R>, win: &WebviewWindow<R>, top_ratio: f64)
     }
 }
 
-fn present<R: Runtime>(win: &WebviewWindow<R>) {
+pub fn present<R: Runtime>(win: &WebviewWindow<R>) {
     if win.is_minimized().unwrap_or(false) {
         let _ = win.unminimize();
     }

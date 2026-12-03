@@ -1,15 +1,17 @@
-use crate::{quit, shortcuts, windows};
+use crate::{quit, shortcuts, stickies, windows};
 use jot_core::types::Shortcuts;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Runtime};
 
-pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayIcon<R>> {
+pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "capture", "새 메모", true, None::<&str>)?,
+            &MenuItem::with_id(app, "sticky-new", "새 스티커 메모", true, None::<&str>)?,
+            &MenuItem::with_id(app, "sticky-front", "스티커 메모 모두 앞으로", true, None::<&str>)?,
             &MenuItem::with_id(app, "search", "검색", true, None::<&str>)?,
             &MenuItem::with_id(app, "main", "메모 목록 열기", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
@@ -32,6 +34,15 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<TrayIcon<R>> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "capture" => windows::open_capture(app, None),
             "search" => windows::open_search(app),
+            "sticky-new" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = stickies::open_new(&app, None, None).await {
+                        eprintln!("[jot] 새 스티커를 띄우지 못함: {e}");
+                    }
+                });
+            }
+            "sticky-front" => stickies::bring_all_front(app),
             "main" => windows::show_main(app, None, None, None),
             "quit" => quit(app),
             _ => {}

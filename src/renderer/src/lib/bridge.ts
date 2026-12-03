@@ -20,7 +20,7 @@ export interface Bridge {
 }
 
 export const params = new URLSearchParams(location.search);
-export const view = (params.get('view') ?? 'main') as 'main' | 'capture' | 'search';
+export const view = (params.get('view') ?? 'main') as 'main' | 'capture' | 'search' | 'sticky';
 export const platform = params.get('platform') ?? (/Mac/i.test(navigator.userAgent) ? 'darwin' : 'win32');
 export const isMac = platform === 'darwin';
 /** 브라우저 미리보기(창·단축키 없이 화면과 데이터만). */

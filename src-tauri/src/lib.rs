@@ -2,11 +2,12 @@
 //! 데이터 동작은 모두 jot-core 가 한다.
 
 mod shortcuts;
+mod stickies;
 mod tray;
 mod windows;
 
 use jot_core::text::date_local;
-use jot_core::types::{CoreEvent, Settings};
+use jot_core::types::{CoreEvent, Settings, StickyColor};
 use jot_core::{to_response, Core, CoreOptions, ErrorCode, RpcError};
 use serde_json::{json, Value};
 use shortcuts::ShortcutStatus;
@@ -24,9 +25,10 @@ pub struct AppState {
     /// E2E 테스트 모드(JOT_E2E=1): 검색창이 포커스를 잃어도 숨기지 않고, 외부 링크는 열지 않고 기록한다.
     e2e: bool,
     opened: Mutex<Vec<String>>,
+    stickies: stickies::Stickies,
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 
 fn log(msg: &str) {
     eprintln!("[jot] {msg}");
@@ -83,33 +85,38 @@ fn setup(app: &mut tauri::App, start_hidden: bool, e2e: bool) -> Result<(), Box<
     opts.log = Some(Arc::new(log));
     let core = Arc::new(Core::open(opts).map_err(|e| format!("데이터를 열 수 없습니다: {e}"))?);
 
+    // E2E: WebView2 원격 디버깅 포트를 열어 Playwright 가 창마다 붙을 수 있게 한다.
+    let browser_args = e2e.then(|| {
+        let port = std::env::var("JOT_CDP_PORT").unwrap_or_else(|_| "9222".into());
+        format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}")
+    });
     let state: Shared = Arc::new(AppState {
         core: core.clone(),
         quitting: AtomicBool::new(false),
         shortcuts: Mutex::new(ShortcutStatus::default()),
         e2e,
         opened: Mutex::new(Vec::new()),
+        stickies: stickies::Stickies::new(browser_args.clone()),
     });
     app.manage(state);
-
-    // E2E: WebView2 원격 디버깅 포트를 열어 Playwright 가 창마다 붙을 수 있게 한다.
-    let browser_args = e2e.then(|| {
-        let port = std::env::var("JOT_CDP_PORT").unwrap_or_else(|_| "9222".into());
-        format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}")
-    });
     windows::create_all(&handle, browser_args.as_deref())?;
 
     let events = handle.clone();
     core.on(move |e| {
         let _ = events.emit("core-event", e);
-        if let CoreEvent::SettingsChanged { settings } = e {
-            apply_settings(&events, settings);
+        match e {
+            CoreEvent::SettingsChanged { settings } => apply_settings(&events, settings),
+            // 스티커를 열고 닫거나 메모를 지우고 되돌리면 스티커 창을 DB 에 맞춘다(제목도).
+            CoreEvent::MemosChanged { .. } => stickies::schedule_reconcile(&events),
+            _ => {}
         }
     });
 
     tray::create(&handle)?;
     apply_settings(&handle, &core.settings());
     tauri::async_runtime::spawn(core.worker.clone().run());
+    // 지난번에 붙여 둔 스티커 메모를 그 자리에 다시 띄운다(트레이로만 시작해도).
+    stickies::schedule_reconcile(&handle);
 
     if !start_hidden {
         windows::show_main(&handle, None, None, None);
@@ -117,10 +124,23 @@ fn setup(app: &mut tauri::App, start_hidden: bool, e2e: bool) -> Result<(), Box<
     Ok(())
 }
 
-fn on_window_event<R: Runtime>(win: &Window<R>, event: &WindowEvent) {
+fn on_window_event(win: &Window, event: &WindowEvent) {
     let app = win.app_handle();
     let Some(state) = app.try_state::<Shared>() else { return };
     if state.quitting.load(Ordering::SeqCst) {
+        return;
+    }
+    if stickies::is_sticky(win.label()) {
+        match event {
+            // 닫기(Alt+F4 포함)는 화면에 알려 적던 글을 먼저 저장하게 한 뒤 닫는다.
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                windows::signal(app, win.label(), json!({ "type": "sticky-close-requested" }));
+            }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => stickies::bounds_changed(app, win.label()),
+            WindowEvent::Destroyed => stickies::forget(app, win.label()),
+            _ => {}
+        }
         return;
     }
     match event {
@@ -179,11 +199,24 @@ async fn shell_action(app: &AppHandle, window: &WebviewWindow, state: &Shared, a
         "openSearch" => windows::open_search(app),
         "openMain" => {
             let view = opt_string(args, "view").filter(|v| matches!(v.as_str(), "drafts" | "settings" | "help"));
-            if window.label() != windows::MAIN {
+            // 입력창·검색창은 비켜 주고, 스티커는 바탕화면에 그대로 둔다.
+            if window.label() == windows::CAPTURE || window.label() == windows::SEARCH {
                 windows::hide(window);
             }
             windows::show_main(app, args.get("memoId").and_then(Value::as_i64), opt_string(args, "query"), view);
         }
+        "newSticky" => {
+            let color = opt_string(args, "color").and_then(|c| StickyColor::parse(&c));
+            stickies::open_new(app, color, Some(window)).await?;
+        }
+        "openSticky" => {
+            let id = args.get("memoId").and_then(Value::as_i64).ok_or_else(|| RpcError::invalid("memoId 값이 필요합니다."))?;
+            stickies::open_memo(app, id).await?;
+        }
+        "stickyCreate" => return stickies::create_memo(app, window, args).await,
+        "stickyClose" => stickies::close(app, window).await?,
+        "stickyOnTop" => stickies::set_on_top(app, window, args.get("onTop").and_then(Value::as_bool).unwrap_or(false)).await?,
+        "stickyReady" => stickies::ready(window),
         "exportMarkdown" => return export_markdown(app, window, state, args.get("mode").and_then(Value::as_str) == Some("folder")).await,
         "shortcutStatus" => {
             let status = state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -276,6 +309,11 @@ async fn e2e_hook(app: AppHandle, state: State<'_, Shared>, action: String, args
             Value::Null
         }
         "opened" => json!(*state.opened.lock().unwrap_or_else(|e| e.into_inner())),
+        "stickies" => stickies::list(&app),
+        "newSticky" => {
+            stickies::open_new(&app, None, None).await.map_err(|e| e.to_string())?;
+            Value::Null
+        }
         "quit" => {
             quit(&app);
             Value::Null

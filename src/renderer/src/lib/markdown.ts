@@ -69,3 +69,24 @@ export function toggleTask(src: string, line: number): string | null {
 export function isExternalUrl(href: string): boolean {
   return /^(https?:|mailto:)/i.test(href);
 }
+
+/** Markdown 보기에서 누른 자리에 해당하는 원문 위치(대략): 블록의 줄 번호와 누른 글자 앞뒤 몇 글자로 맞춘다. */
+export function sourceOffsetAt(body: string, e: MouseEvent): number {
+  const block = (e.target as HTMLElement).closest<HTMLElement>('[data-line]');
+  if (!block) return body.length;
+  const lines = body.split('\n');
+  const lineNo = Math.min(Number(block.dataset.line) || 0, lines.length - 1);
+  let base = 0;
+  for (let i = 0; i < lineNo; i++) base += lines[i].length + 1;
+  const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+  if (pos && pos.offsetNode.nodeType === Node.TEXT_NODE) {
+    const text = pos.offsetNode.textContent ?? '';
+    const before = text.slice(Math.max(0, pos.offset - 16), pos.offset);
+    const after = text.slice(pos.offset, pos.offset + 16);
+    const i = before ? body.indexOf(before, base) : -1;
+    if (i >= 0) return i + before.length;
+    const j = after ? body.indexOf(after, base) : -1;
+    if (j >= 0) return j;
+  }
+  return base + lines[lineNo].length;
+}

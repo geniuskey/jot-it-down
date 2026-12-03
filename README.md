@@ -8,6 +8,7 @@
 
 - **쓰기**: 어디서든 단축키 하나로 빈 메모창을 띄워 적습니다.
 - **찾기**: 나중에 기억나는 글자 몇 개로 찾습니다. 단어 중간도 찾습니다(‘반도체열화상카메라’ ← ‘화상카’).
+- **스티커 메모**: Windows 기본 스티커 메모처럼 바탕화면에 붙여 둡니다. 일곱 가지 색, 항상 위에 두기, 자리 기억. 붙여 둔 메모도 검색·AI·내보내기에 그대로 들어갑니다.
 - **Markdown**: 본문을 Markdown으로 씁니다. 목록은 Enter로 이어지고, 할 일은 눌러서 체크합니다. 몰라도 적은 그대로 보입니다.
 - **AI(선택)**: 집 Mac의 Ollama를 연결하면, 관련 있는 예전 메모를 이유와 함께 보여 주고 제목과 태그를 붙입니다.
 
@@ -32,7 +33,7 @@
 
 | 부분 | 쓴 것 |
 | --- | --- |
-| 앱 | Tauri 2 (Rust, Windows는 WebView2). 창은 셋입니다: 새 메모, 검색, 메모 목록. 트레이와 전역 단축키를 씁니다. |
+| 앱 | Tauri 2 (Rust, Windows는 WebView2). 창은 셋입니다: 새 메모, 검색, 메모 목록. 스티커 메모는 메모마다 창을 하나씩 그때그때 만들고, 어떤 스티커가 떠 있을지는 DB(`stickies`)가 정합니다. 트레이와 전역 단축키를 씁니다. |
 | 화면 | Svelte 5, Vite. 앱과는 Tauri `invoke`(`rpc`·`shell`)와 이벤트로 주고받습니다. |
 | 본문 | Markdown(markdown-it). HTML은 글자로 보이고, http(s) 링크만 기본 브라우저로 엽니다. 원문은 그대로 저장합니다. |
 | 저장 | SQLite(rusqlite, 앱에 함께 빌드). 별도 런타임이 필요 없습니다. |
@@ -45,9 +46,9 @@ crates/
     src/ai/    Ollama 클라이언트, 후보 고르기(글자 겹침·임베딩), 프롬프트, 작업자
     tests/     cargo test: 검색, 메모, AI 파이프라인(가짜 Ollama), 내보내기
   jot-preview/ 브라우저 미리보기 서버 (개발용, axum)
-src-tauri/     Tauri 앱: 창, 트레이, 단축키, 명령(rpc·shell)
+src-tauri/     Tauri 앱: 창, 스티커 창, 트레이, 단축키, 명령(rpc·shell)
 src/
-  renderer/    Svelte 화면: Capture(새 메모), Search(검색), Main(목록·편집·설정)
+  renderer/    Svelte 화면: Capture(새 메모), Search(검색), Main(목록·편집·설정), Sticky(스티커 메모)
   shared/      타입, RPC 정의, Markdown 한 줄 요약
 resources/     아이콘·로고 원본(SVG). npm run icons 로 PNG·ICO를 다시 만든다
 tests/

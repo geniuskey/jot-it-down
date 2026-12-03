@@ -20,6 +20,8 @@
   let busy = false;
   let imeActive = false;
   let saveAfterIme = false;
+  /** 조합이 끝난 뒤 저장할 때 스티커로 붙일지(Ctrl+Shift+Enter). */
+  let saveAsSticky = false;
   let saveAfterImeTimer: ReturnType<typeof setTimeout> | null = null;
   let emptyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -90,7 +92,8 @@
     }
   }
 
-  async function save() {
+  /** 저장하고 닫는다. asSticky 면 바탕화면에 스티커로 붙인다. */
+  async function save(asSticky = false) {
     if (busy) return;
     const text = textarea.value;
     if (!text.trim()) {
@@ -108,6 +111,13 @@
       lastSaved = await rpc('memo.create', { body: text, draftId });
       status = 'saved';
       reset();
+      if (asSticky) {
+        // 입력창을 먼저 비키고 스티커를 띄워야 스티커가 앞에 선다.
+        status = 'idle';
+        await shell('hide', { reason: 'saved' });
+        await shell('openSticky', { memoId: lastSaved.id }).catch(() => {});
+        return;
+      }
       await new Promise((r) => setTimeout(r, 450));
       status = 'idle';
       await shell('hide', { reason: 'saved' });
@@ -176,11 +186,12 @@
       // 한글 조합 중이면 조합이 끝난 뒤(마지막 글자까지 확정된 뒤)에 저장한다.
       if (composing(e) || imeActive) {
         saveAfterIme = true;
+        saveAsSticky = e.shiftKey;
         if (saveAfterImeTimer) clearTimeout(saveAfterImeTimer);
         saveAfterImeTimer = setTimeout(() => (saveAfterIme = false), 800);
         return;
       }
-      void save();
+      void save(e.shiftKey);
       return;
     }
     if (e.key === 'Escape') {
@@ -195,7 +206,8 @@
     imeActive = false;
     if (saveAfterIme) {
       saveAfterIme = false;
-      setTimeout(() => void save(), 0);
+      const asSticky = saveAsSticky;
+      setTimeout(() => void save(asSticky), 0);
     }
   }
 
@@ -296,6 +308,7 @@
     </div>
     <div class="hints">
       <span><kbd>{modKey}</kbd>+<kbd>Enter</kbd> 저장</span>
+      <span title="저장하고 바탕화면에 스티커 메모로 붙여요"><kbd>Shift</kbd> 함께 → 스티커</span>
       <span><kbd>Esc</kbd> 닫기</span>
     </div>
   </footer>

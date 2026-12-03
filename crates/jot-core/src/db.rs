@@ -107,6 +107,21 @@ const MIGRATIONS: &[&str] = &[r#"
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+"#, r#"
+  -- 스티커 메모: 바탕화면에 붙여 두는 메모. 본문은 memos 에 있고 여기는 창 상태만 둔다.
+  -- open = 바탕화면에 떠 있는지. x, y 는 물리 좌표, w, h 는 논리 크기(없으면 앱이 정한다).
+  CREATE TABLE stickies (
+    memo_id    INTEGER PRIMARY KEY REFERENCES memos (id) ON DELETE CASCADE,
+    color      TEXT    NOT NULL,
+    open       INTEGER NOT NULL DEFAULT 1,
+    on_top     INTEGER NOT NULL DEFAULT 0,
+    x          INTEGER,
+    y          INTEGER,
+    w          INTEGER,
+    h          INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 "#];
 
 pub struct Db {

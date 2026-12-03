@@ -163,6 +163,7 @@ mod tests {
             tags: vec![TagRef { id: 1, name: "회의 메모".into(), source: Source::Ai }],
             ai: MemoAiState::Off,
             related_count: 0,
+            sticky: None,
             body: body.into(),
             revision: 1,
         }

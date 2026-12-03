@@ -3,6 +3,7 @@ import './app.css';
 import Capture from './views/Capture.svelte';
 import Main from './views/Main.svelte';
 import Search from './views/Search.svelte';
+import Sticky from './views/Sticky.svelte';
 import { isWeb, platform, view } from './lib/bridge.ts';
 
 document.documentElement.dataset.view = view;
@@ -19,5 +20,5 @@ if (!isWeb) {
 }
 
 const target = document.getElementById('app')!;
-const component = view === 'capture' ? Capture : view === 'search' ? Search : Main;
+const component = view === 'capture' ? Capture : view === 'search' ? Search : view === 'sticky' ? Sticky : Main;
 mount(component, { target });

@@ -9,7 +9,7 @@
   import { displayTitle, firstLine, fullDate, shortDate } from '../lib/format.ts';
   import { composing, formatAccelerator, mod } from '../lib/keys.ts';
 
-  type Filter = { kind: 'all' } | { kind: 'drafts' } | { kind: 'tag'; id: number; name: string };
+  type Filter = { kind: 'all' } | { kind: 'sticky' } | { kind: 'drafts' } | { kind: 'tag'; id: number; name: string };
   type Toast = { id: number; text: string; action?: { label: string; run: () => void } };
 
   let filter = $state<Filter>({ kind: 'all' });
@@ -17,6 +17,7 @@
   let items = $state<MemoSummary[]>([]);
   let total = $state(0);
   let allCount = $state<number | null>(null);
+  let stickyCount = $state(0);
   let hits = $state<SearchHit[]>([]);
   let drafts = $state<Draft[]>([]);
   let tags = $state<TagInfo[]>([]);
@@ -56,6 +57,7 @@
   async function loadList() {
     const my = ++listSeq;
     const tagId = filter.kind === 'tag' ? filter.id : null;
+    const sticky = filter.kind === 'sticky';
     try {
       if (filter.kind === 'drafts') {
         drafts = await rpc('draft.list', {});
@@ -63,11 +65,11 @@
         return;
       }
       if (searching) {
-        const r = await rpc('search', { query, tagId, limit: 100 });
+        const r = await rpc('search', { query, tagId, sticky, limit: 100 });
         if (my !== listSeq) return;
         hits = r;
       } else {
-        const r = await rpc('memo.list', { tagId, limit: 300 });
+        const r = await rpc('memo.list', { tagId, sticky, limit: 300 });
         if (my !== listSeq) return;
         items = r.items;
         total = r.total;
@@ -80,8 +82,14 @@
 
   async function loadMeta() {
     try {
-      const [all, t, d] = await Promise.all([rpc('memo.list', { limit: 1 }), rpc('tag.list', {}), rpc('draft.list', {})]);
+      const [all, st, t, d] = await Promise.all([
+        rpc('memo.list', { limit: 1 }),
+        rpc('memo.list', { sticky: true, limit: 1 }),
+        rpc('tag.list', {}),
+        rpc('draft.list', {}),
+      ]);
       allCount = all.total;
+      stickyCount = st.total;
       tags = t;
       if (filter.kind !== 'drafts') drafts = d;
       if (filter.kind === 'tag' && !t.some((x) => x.id === (filter as { id: number }).id)) setFilter({ kind: 'all' });
@@ -272,6 +280,9 @@
     <button class="nav" class:on={filter.kind === 'all'} onclick={() => setFilter({ kind: 'all' })}>
       <span>모든 메모</span><span class="n">{allCount ?? ''}</span>
     </button>
+    <button class="nav" class:on={filter.kind === 'sticky'} onclick={() => setFilter({ kind: 'sticky' })} data-testid="nav-stickies">
+      <span>스티커 메모</span><span class="n">{stickyCount || ''}</span>
+    </button>
     <button class="nav" class:on={filter.kind === 'drafts'} onclick={() => setFilter({ kind: 'drafts' })} data-testid="nav-drafts">
       <span>초안</span><span class="n">{drafts.length || ''}</span>
     </button>
@@ -331,6 +342,12 @@
           />
           {#if query}<button class="clear" onclick={() => { query = ''; void loadList(); }} aria-label="검색어 지우기">×</button>{/if}
         </div>
+        {#if filter.kind === 'sticky'}
+          <div class="sticky-head">
+            <span class="muted small">바탕화면에 붙여 두는 메모</span>
+            <button class="btn small" onclick={() => void shell('newSticky', {})} data-testid="new-sticky">+ 새 스티커</button>
+          </div>
+        {/if}
         {#if filter.kind === 'tag'}
           <div class="filter-chip">
             <span>#{filter.name}</span>
@@ -355,6 +372,7 @@
           {#each items as m (m.id)}
             <button class="item" class:sel={m.id === selectedId} data-id={m.id} onclick={() => void select(m.id)} role="option" aria-selected={m.id === selectedId}>
               <div class="row">
+                {#if m.sticky}<span class="note-dot" data-note={m.sticky.color} title={m.sticky.open ? '바탕화면에 붙어 있는 스티커 메모' : '스티커 메모(닫힘)'}></span>{/if}
                 <span class="title">{displayTitle(m)}</span>
                 <span class="date">{shortDate(m.updatedAt)}</span>
               </div>
@@ -369,7 +387,9 @@
               {/if}
             </button>
           {:else}
-            {#if allCount !== null}<p class="empty">아직 메모가 없어요.</p>{/if}
+            {#if filter.kind === 'sticky'}
+              <p class="empty">스티커 메모가 없어요.<br />‘+ 새 스티커’를 누르거나, 메모를 열고 ‘스티커로 띄우기’를 누르세요.</p>
+            {:else if allCount !== null}<p class="empty">아직 메모가 없어요.</p>{/if}
           {/each}
         {/if}
       </div>
@@ -608,6 +628,16 @@
     background: none;
     color: var(--faint);
     font-size: 17px;
+  }
+  .sticky-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+  }
+  .row .note-dot {
+    align-self: center;
   }
   .filter-chip {
     align-self: flex-start;

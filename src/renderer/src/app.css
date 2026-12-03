@@ -377,3 +377,60 @@ kbd {
   background: var(--surface-2);
   font-weight: 600;
 }
+
+/* 스티커 메모 색: --note-bg(바탕) · --note-bar(머리띠) · --note-dot(목록의 점, 고르는 칸) */
+[data-note='yellow'] {
+  --note-dot: #f2c200;
+  --note-bg: #fff7c4;
+  --note-bar: #fdec97;
+}
+[data-note='green'] {
+  --note-dot: #5fb83d;
+  --note-bg: #e3f6d5;
+  --note-bar: #cbecb5;
+}
+[data-note='pink'] {
+  --note-dot: #ec6aa6;
+  --note-bg: #ffe3f0;
+  --note-bar: #fbc9e0;
+}
+[data-note='purple'] {
+  --note-dot: #9a72f0;
+  --note-bg: #eee5ff;
+  --note-bar: #ddcdfc;
+}
+[data-note='blue'] {
+  --note-dot: #3f9be8;
+  --note-bg: #ddefff;
+  --note-bar: #c4e1fc;
+}
+[data-note='gray'] {
+  --note-dot: #a39f95;
+  --note-bg: #f0efeb;
+  --note-bar: #dfddd6;
+}
+[data-note='charcoal'] {
+  --note-dot: #4a4844;
+  --note-bg: #3a3936;
+  --note-bar: #2d2c29;
+}
+@media (prefers-color-scheme: dark) {
+  [data-note]:not([data-note='charcoal']) {
+    --note-bg: color-mix(in srgb, var(--note-dot) 17%, #22211f);
+    --note-bar: color-mix(in srgb, var(--note-dot) 32%, #22211f);
+  }
+  [data-note='charcoal'] {
+    --note-dot: #77736b;
+    --note-bg: #2a2927;
+    --note-bar: #1f1e1c;
+  }
+}
+.note-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--note-dot);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+}

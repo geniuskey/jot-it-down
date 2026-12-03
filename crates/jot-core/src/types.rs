@@ -31,6 +31,73 @@ pub enum MemoAiState {
     Failed,
 }
 
+/// 스티커 메모 색(Windows 스티커 메모와 같은 일곱 가지).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StickyColor {
+    #[default]
+    Yellow,
+    Green,
+    Pink,
+    Purple,
+    Blue,
+    Gray,
+    Charcoal,
+}
+
+impl StickyColor {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "yellow" => StickyColor::Yellow,
+            "green" => StickyColor::Green,
+            "pink" => StickyColor::Pink,
+            "purple" => StickyColor::Purple,
+            "blue" => StickyColor::Blue,
+            "gray" => StickyColor::Gray,
+            "charcoal" => StickyColor::Charcoal,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StickyColor::Yellow => "yellow",
+            StickyColor::Green => "green",
+            StickyColor::Pink => "pink",
+            StickyColor::Purple => "purple",
+            StickyColor::Blue => "blue",
+            StickyColor::Gray => "gray",
+            StickyColor::Charcoal => "charcoal",
+        }
+    }
+}
+
+/// 메모가 스티커 메모이면 붙는 정보(목록의 색 점, 편집기의 단추).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StickyRef {
+    pub color: StickyColor,
+    /// 바탕화면에 떠 있는지(닫으면 false, 색과 자리는 남는다).
+    pub open: bool,
+    pub on_top: bool,
+}
+
+/// 스티커 창 하나의 상태. 자리(x, y)는 화면 물리 좌표, 크기(w, h)는 논리 크기. 없으면 앱이 정한다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sticky {
+    pub memo_id: i64,
+    pub color: StickyColor,
+    pub open: bool,
+    pub on_top: bool,
+    pub x: Option<i64>,
+    pub y: Option<i64>,
+    pub w: Option<i64>,
+    pub h: Option<i64>,
+    /// 창 제목에 쓸 글(메모 제목 또는 첫 줄).
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TagRef {
     pub id: i64,
@@ -52,6 +119,7 @@ pub struct MemoSummary {
     pub tags: Vec<TagRef>,
     pub ai: MemoAiState,
     pub related_count: i64,
+    pub sticky: Option<StickyRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +134,7 @@ pub struct Memo {
     pub tags: Vec<TagRef>,
     pub ai: MemoAiState,
     pub related_count: i64,
+    pub sticky: Option<StickyRef>,
     pub body: String,
     pub revision: i64,
 }
@@ -82,6 +151,7 @@ impl Memo {
             tags: s.tags,
             ai: s.ai,
             related_count: s.related_count,
+            sticky: s.sticky,
             body,
             revision,
         }

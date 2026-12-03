@@ -138,3 +138,27 @@ export async function shot(page: Page, name: string) {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: `${shots}/${name}.png`, timeout: 5_000 }).catch((e) => console.warn(`screenshot ${name}: ${e}`));
 }
+
+/** 나중에 생긴 창(스티커 등)의 페이지. 주소가 `match` 에 맞는 것을 기다린다. */
+export async function waitPage(app: App, match: (url: string) => boolean, timeout = 15_000): Promise<Page> {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    for (const ctx of app.browser.contexts()) {
+      const p = ctx.pages().find((x) => !x.isClosed() && match(x.url()));
+      if (p) {
+        await p.waitForLoadState('domcontentloaded');
+        await p.waitForFunction(() => window.__jotReady === true);
+        return p;
+      }
+    }
+    await sleep(100);
+  }
+  throw new Error('기다린 창이 뜨지 않았습니다.');
+}
+
+type StickyWin = { label: string; memoId: number | null };
+
+/** 떠 있는 스티커 창(앱이 아는 것). */
+export function stickyWindows(app: App): Promise<StickyWin[]> {
+  return app.invoke<StickyWin[]>('e2e_hook', { action: 'stickies', args: {} });
+}

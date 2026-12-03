@@ -6,6 +6,30 @@ export type TagSource = 'ai' | 'user';
 /** 메모별 AI 처리 상태. off = AI 꺼짐. */
 export type MemoAiState = 'off' | 'pending' | 'running' | 'done' | 'failed';
 
+/** 스티커 메모 색(Windows 스티커 메모와 같은 일곱 가지). */
+export type StickyColor = 'yellow' | 'green' | 'pink' | 'purple' | 'blue' | 'gray' | 'charcoal';
+
+/** 메모가 스티커 메모이면 붙는 정보. */
+export interface StickyRef {
+  color: StickyColor;
+  /** 바탕화면에 떠 있는지(닫아도 색과 자리는 남는다). */
+  open: boolean;
+  onTop: boolean;
+}
+
+/** 스티커 창 상태. x, y 는 화면 물리 좌표, w, h 는 논리 크기. 없으면 앱이 정한다. */
+export interface Sticky {
+  memoId: number;
+  color: StickyColor;
+  open: boolean;
+  onTop: boolean;
+  x: number | null;
+  y: number | null;
+  w: number | null;
+  h: number | null;
+  title: string;
+}
+
 export interface TagRef {
   id: number;
   name: string;
@@ -24,6 +48,7 @@ export interface MemoSummary {
   tags: TagRef[];
   ai: MemoAiState;
   relatedCount: number;
+  sticky: StickyRef | null;
 }
 
 export interface Memo extends MemoSummary {
@@ -149,15 +174,27 @@ export interface RpcMethods {
   'memo.delete': { args: { id: number }; result: null };
   'memo.restore': { args: { id: number }; result: null };
   'memo.list': {
-    args: { tagId?: number | null; limit?: number; offset?: number };
+    args: { tagId?: number | null; sticky?: boolean; limit?: number; offset?: number };
     result: { items: MemoSummary[]; total: number };
   };
   'memo.setTitle': { args: { id: number; title: string | null }; result: Memo };
   'memo.addTag': { args: { id: number; name: string }; result: Memo };
   'memo.removeTag': { args: { id: number; tagId: number }; result: Memo };
   'memo.hideRelated': { args: { id: number; relatedId: number }; result: null };
-  search: { args: { query: string; limit?: number; tagId?: number | null }; result: SearchHit[] };
+  search: { args: { query: string; limit?: number; tagId?: number | null; sticky?: boolean }; result: SearchHit[] };
   'tag.list': { args: Record<string, never>; result: TagInfo[] };
+  'sticky.create': {
+    args: { body: string; color?: StickyColor; onTop?: boolean; x?: number; y?: number; w?: number; h?: number };
+    result: Memo;
+  };
+  'sticky.open': { args: { memoId: number; color?: StickyColor }; result: Sticky };
+  'sticky.update': {
+    args: { memoId: number; color?: StickyColor; open?: boolean; onTop?: boolean; x?: number; y?: number; w?: number; h?: number };
+    result: Sticky;
+  };
+  'sticky.remove': { args: { memoId: number }; result: null };
+  'sticky.get': { args: { memoId: number }; result: Sticky | null };
+  'sticky.list': { args: { open?: boolean }; result: Sticky[] };
   'draft.save': { args: { id: string; body: string }; result: Draft | null };
   'draft.get': { args: { id: string }; result: Draft | null };
   'draft.list': { args: Record<string, never>; result: Draft[] };
@@ -197,6 +234,17 @@ export interface ShellActions {
   /** 메모 안 링크를 기본 브라우저로 연다(http·https·mailto 만). */
   openExternal: { args: { url: string }; result: null };
   quit: { args: Record<string, never>; result: null };
+  /** 빈 스티커 메모를 띄운다. 스티커 창에서 부르면 그 옆에. */
+  newSticky: { args: { color?: StickyColor }; result: null };
+  /** 메모를 스티커로 띄운다(이미 떠 있으면 앞으로). */
+  openSticky: { args: { memoId: number }; result: null };
+  /** (스티커 창) 처음 적은 글로 메모를 만들고 이 창에 잇는다. */
+  stickyCreate: { args: { body: string; color: StickyColor; onTop: boolean }; result: Memo };
+  /** (스티커 창) 창을 닫는다. 메모는 남는다. */
+  stickyClose: { args: Record<string, never>; result: null };
+  stickyOnTop: { args: { onTop: boolean }; result: null };
+  /** (스티커 창) 화면이 준비되었다: 창을 보인다. */
+  stickyReady: { args: Record<string, never>; result: null };
 }
 
 export interface ShortcutStatus {
@@ -211,4 +259,5 @@ export type WindowSignal =
   | { type: 'capture-open'; draftId?: string | null; fresh: boolean }
   | { type: 'capture-close-requested' }
   | { type: 'search-open' }
+  | { type: 'sticky-close-requested' }
   | { type: 'main-open'; memoId?: number | null; query?: string | null; view?: 'drafts' | 'settings' | 'help' | null };

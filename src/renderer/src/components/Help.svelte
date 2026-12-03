@@ -43,6 +43,13 @@
       </li>
     </ul>
 
+    <h3>스티커 메모</h3>
+    <ul>
+      <li>바탕화면에 포스트잇처럼 붙여 두는 메모예요. 트레이 메뉴 ‘새 스티커 메모’, 새 메모 창의 <kbd>{modKey}</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>, 메모의 ‘스티커로 띄우기’로 띄워요.</li>
+      <li>적는 대로 저장돼요. 머리띠를 끌어 옮기고, 모서리를 끌어 크기를 바꿔요. 다음에 켜도 같은 자리에 떠요.</li>
+      <li><code>+</code> 하나 더 · 핀 항상 위에 · <code>⋯</code> 색·삭제 · <code>×</code> 닫기(메모는 남아요). 왼쪽 ‘스티커 메모’에 모여 있어요.</li>
+    </ul>
+
     <h3>검색</h3>
     <ul>
       <li>어디서든 <kbd>{formatAccelerator(settings.shortcuts.search, isMac)}</kbd> → 기억나는 글자 몇 개를 입력</li>

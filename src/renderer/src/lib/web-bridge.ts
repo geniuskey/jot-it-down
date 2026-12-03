@@ -76,6 +76,36 @@ export function createWebBridge(view: string): Bridge {
         case 'openExternal':
           if (typeof args.url === 'string' && /^(https?:|mailto:)/i.test(args.url)) window.open(args.url, '_blank', 'noopener');
           return ok();
+        case 'newSticky':
+          go({ view: 'sticky', color: args.color as string });
+          return ok();
+        case 'openSticky': {
+          const r = await post('/api/rpc', { method: 'sticky.open', args: { memoId: args.memoId } });
+          if (!r.ok) return r;
+          go({ view: 'sticky', memo: args.memoId as number });
+          return ok();
+        }
+        case 'stickyCreate': {
+          // 창이 없으니 자리 없이 만들고, 주소에 메모 번호를 남긴다(다시 열어도 같은 메모).
+          const r = await post('/api/rpc', { method: 'sticky.create', args });
+          if (r.ok) {
+            const p = new URLSearchParams(location.search);
+            p.set('memo', String((r.value as { id: number }).id));
+            history.replaceState(null, '', `?${p}`);
+          }
+          return r;
+        }
+        case 'stickyClose': {
+          const memo = Number(new URLSearchParams(location.search).get('memo'));
+          if (memo) await post('/api/rpc', { method: 'sticky.update', args: { memoId: memo, open: false } });
+          go({ view: 'main', memo: memo || null });
+          return ok();
+        }
+        case 'stickyOnTop': {
+          const memo = Number(new URLSearchParams(location.search).get('memo'));
+          if (memo) return post('/api/rpc', { method: 'sticky.update', args: { memoId: memo, onTop: args.onTop } }).then(() => ok());
+          return ok();
+        }
         case 'shortcutStatus': {
           const note = { registered: false, error: '브라우저 미리보기에서는 전역 단축키를 쓸 수 없습니다.' };
           return ok({ capture: { accelerator: '', ...note }, search: { accelerator: '', ...note } });

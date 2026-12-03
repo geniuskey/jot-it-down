@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 use settings::normalize_base_url;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use store::Store;
-use types::{AiTestResult, AppInfo, CoreEvent, Settings};
+use store::{StickyPatch, Store};
+use types::{AiTestResult, AppInfo, CoreEvent, Settings, StickyColor};
 
 /// 지금 시각(ms). 테스트에서 바꿔 끼운다.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -196,7 +196,8 @@ impl Core {
             }
             "memo.list" => {
                 let (tag_id, limit, offset) = (opt_int(a, "tagId"), opt_int(a, "limit"), opt_int(a, "offset"));
-                let (items, total) = self.with_store(|s| s.list_memos(tag_id, limit, offset))?;
+                let sticky = opt_bool(a, "sticky").unwrap_or(false);
+                let (items, total) = self.with_store(|s| s.list_memos(tag_id, sticky, limit, offset))?;
                 Ok(json!({ "items": to_value(items)?, "total": total }))
             }
             "memo.setTitle" => {
@@ -233,9 +234,56 @@ impl Core {
             "search" => {
                 let query = req_str(a, "query")?;
                 let (limit, tag_id) = (opt_int(a, "limit"), opt_int(a, "tagId"));
-                to_value(self.with_store(|s| s.search(&query, limit, tag_id))?)
+                let sticky = opt_bool(a, "sticky").unwrap_or(false);
+                to_value(self.with_store(|s| s.search(&query, limit, tag_id, sticky))?)
             }
             "tag.list" => to_value(self.with_store(|s| s.list_tags())?),
+            "sticky.create" => {
+                let body = req_str(a, "body")?;
+                let color = opt_color(a)?.unwrap_or_default();
+                let on_top = opt_bool(a, "onTop").unwrap_or(false);
+                let bounds = opt_bounds(a)?;
+                let memo = self.with_store(|s| s.create_sticky(&body, color, on_top, bounds))?;
+                self.emit(CoreEvent::MemosChanged { ids: Some(vec![memo.id]) });
+                self.worker.wake();
+                self.emit_ai_status();
+                to_value(memo)
+            }
+            "sticky.open" => {
+                let id = req_int(a, "memoId")?;
+                let color = opt_color(a)?;
+                let sticky = self.with_store(|s| s.open_sticky(id, color))?;
+                self.emit(CoreEvent::MemosChanged { ids: Some(vec![id]) });
+                to_value(sticky)
+            }
+            "sticky.update" => {
+                let id = req_int(a, "memoId")?;
+                let patch = StickyPatch {
+                    color: opt_color(a)?,
+                    open: opt_bool(a, "open"),
+                    on_top: opt_bool(a, "onTop"),
+                    bounds: opt_bounds(a)?,
+                };
+                let sticky = self.with_store(|s| s.update_sticky(id, &patch))?;
+                if patch.visible() {
+                    self.emit(CoreEvent::MemosChanged { ids: Some(vec![id]) });
+                }
+                to_value(sticky)
+            }
+            "sticky.remove" => {
+                let id = req_int(a, "memoId")?;
+                self.with_store(|s| s.remove_sticky(id))?;
+                self.emit(CoreEvent::MemosChanged { ids: Some(vec![id]) });
+                Ok(Value::Null)
+            }
+            "sticky.get" => {
+                let id = req_int(a, "memoId")?;
+                to_value(self.with_store(|s| s.get_sticky(id))?)
+            }
+            "sticky.list" => {
+                let open_only = opt_bool(a, "open").unwrap_or(false);
+                to_value(self.with_store(|s| s.list_stickies(open_only))?)
+            }
             "draft.save" => {
                 let id = req_str(a, "id")?;
                 let body = req_str(a, "body")?;
@@ -366,6 +414,35 @@ fn js_int(v: &Value) -> Option<i64> {
         _ => return None,
     };
     (f.is_finite() && f.fract() == 0.0).then_some(f as i64)
+}
+
+fn opt_bool(a: &Value, name: &str) -> Option<bool> {
+    a.get(name).and_then(Value::as_bool)
+}
+
+fn opt_color(a: &Value) -> Result<Option<StickyColor>> {
+    match a.get("color") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => StickyColor::parse(s).map(Some).ok_or_else(|| RpcError::invalid(format!("모르는 색입니다: {s}"))),
+        Some(_) => Err(RpcError::invalid("color 값이 올바르지 않습니다.")),
+    }
+}
+
+/// x, y, w, h 가 모두 있으면 자리와 크기. 하나도 없으면 None. 크기는 너무 작거나 크지 않게 맞춘다.
+fn opt_bounds(a: &Value) -> Result<Option<(i64, i64, i64, i64)>> {
+    let keys = ["x", "y", "w", "h"];
+    let given = keys.iter().filter(|k| !matches!(a.get(**k), None | Some(Value::Null))).count();
+    if given == 0 {
+        return Ok(None);
+    }
+    if given != 4 {
+        return Err(RpcError::invalid("x, y, w, h 를 함께 주어야 합니다."));
+    }
+    let x = req_int(a, "x")?;
+    let y = req_int(a, "y")?;
+    let w = req_int(a, "w")?.clamp(160, 4000);
+    let h = req_int(a, "h")?.clamp(120, 4000);
+    Ok(Some((x, y, w, h)))
 }
 
 fn req_int(a: &Value, name: &str) -> Result<i64> {

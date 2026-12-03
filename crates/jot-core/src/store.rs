@@ -5,8 +5,10 @@ use crate::text::{
     build_snippet, clean_tag_name, contains_all, cp_len, find_ranges, first_line, fold, is_blank, normalize_body,
     one_line, preview, split_terms, tag_norm,
 };
+use crate::plain::first_plain_line;
 use crate::types::{
-    Draft, Memo, MemoAiState, MemoDetail, MemoSummary, RelatedMemo, SearchHit, Settings, Source, TagInfo, TagRef,
+    Draft, Memo, MemoAiState, MemoDetail, MemoSummary, RelatedMemo, SearchHit, Settings, Source, Sticky, StickyColor,
+    StickyRef, TagInfo, TagRef,
 };
 use crate::Clock;
 use regex::Regex;
@@ -63,6 +65,7 @@ struct MemoRow {
     updated_at: i64,
     job_status: Option<String>,
     related_count: i64,
+    sticky: Option<StickyRef>,
 }
 
 const MEMO_SELECT: &str = "
@@ -70,11 +73,21 @@ const MEMO_SELECT: &str = "
          j.status AS job_status,
          (SELECT count(*) FROM memo_links l JOIN memos o ON o.id = l.b WHERE l.a = m.id AND o.deleted_at IS NULL)
        + (SELECT count(*) FROM memo_links l JOIN memos o ON o.id = l.a WHERE l.b = m.id AND o.deleted_at IS NULL)
-           AS related_count
-    FROM memos m LEFT JOIN ai_jobs j ON j.memo_id = m.id";
+           AS related_count,
+         s.color AS sticky_color, s.open AS sticky_open, s.on_top AS sticky_on_top
+    FROM memos m LEFT JOIN ai_jobs j ON j.memo_id = m.id LEFT JOIN stickies s ON s.memo_id = m.id";
 
 fn memo_row(r: &Row<'_>) -> rusqlite::Result<MemoRow> {
     let ts: Option<String> = r.get("title_source")?;
+    let color: Option<String> = r.get("sticky_color")?;
+    let sticky = match color {
+        Some(c) => Some(StickyRef {
+            color: StickyColor::parse(&c).unwrap_or_default(),
+            open: r.get::<_, i64>("sticky_open")? != 0,
+            on_top: r.get::<_, i64>("sticky_on_top")? != 0,
+        }),
+        None => None,
+    };
     Ok(MemoRow {
         id: r.get("id")?,
         body: r.get("body")?,
@@ -85,7 +98,46 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<MemoRow> {
         updated_at: r.get("updated_at")?,
         job_status: r.get("job_status")?,
         related_count: r.get("related_count")?,
+        sticky,
     })
+}
+
+const STICKY_SELECT: &str = "
+  SELECT s.memo_id, s.color, s.open, s.on_top, s.x, s.y, s.w, s.h, m.title, m.body
+    FROM stickies s JOIN memos m ON m.id = s.memo_id";
+
+fn sticky_row(r: &Row<'_>) -> rusqlite::Result<Sticky> {
+    let color: String = r.get(1)?;
+    let title: Option<String> = r.get(8)?;
+    let body: String = r.get(9)?;
+    Ok(Sticky {
+        memo_id: r.get(0)?,
+        color: StickyColor::parse(&color).unwrap_or_default(),
+        open: r.get::<_, i64>(2)? != 0,
+        on_top: r.get::<_, i64>(3)? != 0,
+        x: r.get(4)?,
+        y: r.get(5)?,
+        w: r.get(6)?,
+        h: r.get(7)?,
+        title: title.filter(|t| !t.is_empty()).unwrap_or_else(|| first_plain_line(&body, 60, "…")),
+    })
+}
+
+/// 스티커에서 바꿀 것만 담는다(None = 그대로).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StickyPatch {
+    pub color: Option<StickyColor>,
+    pub open: Option<bool>,
+    pub on_top: Option<bool>,
+    /// 자리와 크기는 함께 바꾼다: (x, y, w, h)
+    pub bounds: Option<(i64, i64, i64, i64)>,
+}
+
+impl StickyPatch {
+    /// 목록에 보이는 것(색·열림·항상 위)이 바뀌는지. 자리만 바뀌면 화면들에 알리지 않는다.
+    pub fn visible(&self) -> bool {
+        self.color.is_some() || self.open.is_some() || self.on_top.is_some()
+    }
 }
 
 fn draft_row(r: &Row<'_>) -> rusqlite::Result<Draft> {
@@ -239,18 +291,27 @@ impl Store {
         Ok(Some(MemoDetail { memo, related, ai_error }))
     }
 
-    pub fn list_memos(&self, tag_id: Option<i64>, limit: Option<i64>, offset: Option<i64>) -> Result<(Vec<MemoSummary>, i64)> {
+    /// `sticky_only`: 스티커 메모만.
+    pub fn list_memos(
+        &self,
+        tag_id: Option<i64>,
+        sticky_only: bool,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<(Vec<MemoSummary>, i64)> {
         let limit = limit.unwrap_or(200).clamp(1, 500);
         let offset = offset.unwrap_or(0).clamp(0, 1_000_000_000);
         let filter = "WHERE m.deleted_at IS NULL
-          AND (?1 IS NULL OR EXISTS (SELECT 1 FROM memo_tags mt WHERE mt.memo_id = m.id AND mt.tag_id = ?1))";
+          AND (?1 IS NULL OR EXISTS (SELECT 1 FROM memo_tags mt WHERE mt.memo_id = m.id AND mt.tag_id = ?1))
+          AND (?2 = 0 OR EXISTS (SELECT 1 FROM stickies st WHERE st.memo_id = m.id))";
         let db = self.db()?;
         let rows = db.all(
-            &format!("{MEMO_SELECT} {filter} ORDER BY m.updated_at DESC, m.id DESC LIMIT ?2 OFFSET ?3"),
-            params![tag_id, limit, offset],
+            &format!("{MEMO_SELECT} {filter} ORDER BY m.updated_at DESC, m.id DESC LIMIT ?3 OFFSET ?4"),
+            params![tag_id, sticky_only, limit, offset],
             memo_row,
         )?;
-        let total: i64 = db.get(&format!("SELECT count(*) FROM memos m {filter}"), params![tag_id], |r| r.get(0))?.unwrap_or(0);
+        let total: i64 =
+            db.get(&format!("SELECT count(*) FROM memos m {filter}"), params![tag_id, sticky_only], |r| r.get(0))?.unwrap_or(0);
         let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
         let mut tags = self.tags_for(&ids)?;
         let items = rows
@@ -342,13 +403,13 @@ impl Store {
 
     /// 공백으로 나눈 조각이 모두 본문에 글자 그대로(대소문자 무시) 들어 있는 메모.
     /// 3글자 이상 조각은 trigram 색인으로, 짧은 조각은 본문을 직접 훑어 찾는다.
-    pub fn search(&self, query: &str, limit: Option<i64>, tag_id: Option<i64>) -> Result<Vec<SearchHit>> {
+    pub fn search(&self, query: &str, limit: Option<i64>, tag_id: Option<i64>, sticky_only: bool) -> Result<Vec<SearchHit>> {
         let terms = split_terms(query);
         if terms.is_empty() {
             return Ok(vec![]);
         }
         let limit = limit.unwrap_or(50).clamp(1, 200) as usize;
-        let rows = self.search_rows(&terms, tag_id, limit)?;
+        let rows = self.search_rows(&terms, tag_id, sticky_only, limit)?;
         let hits: Vec<_> = rows.into_iter().filter(|r| contains_all(&r.body, &terms)).take(limit).collect();
         let ids: Vec<i64> = hits.iter().map(|r| r.id).collect();
         let mut tags = self.tags_for(&ids)?;
@@ -370,7 +431,7 @@ impl Store {
             .collect())
     }
 
-    fn search_rows(&self, terms: &[String], tag_id: Option<i64>, limit: usize) -> Result<Vec<SearchRow>> {
+    fn search_rows(&self, terms: &[String], tag_id: Option<i64>, sticky_only: bool, limit: usize) -> Result<Vec<SearchRow>> {
         let long: Vec<&String> = terms.iter().filter(|t| cp_len(t) >= 3).collect();
         let build = |use_fts: bool| -> Result<Vec<SearchRow>> {
             let mut params: Vec<SqlValue> = Vec::new();
@@ -395,6 +456,9 @@ impl Store {
                 sql.push_str(" AND EXISTS (SELECT 1 FROM memo_tags mt WHERE mt.memo_id = m.id AND mt.tag_id = ?)");
                 params.push(SqlValue::Integer(tag));
             }
+            if sticky_only {
+                sql.push_str(" AND EXISTS (SELECT 1 FROM stickies st WHERE st.memo_id = m.id)");
+            }
             sql.push_str(" ORDER BY m.updated_at DESC, m.id DESC LIMIT ?");
             params.push(SqlValue::Integer((limit * 2 + 10) as i64));
             self.db()?.all(&sql, params_from_iter(params), |r| {
@@ -409,6 +473,99 @@ impl Store {
         };
         // 색인 질의가 실패해도 검색은 계속된다(전체 훑기).
         build(true).or_else(|_| build(false))
+    }
+
+    // ───────────────────────── 스티커 ─────────────────────────
+
+    /// 새 스티커 메모: 메모와 스티커를 한 번에 만든다. 빈 본문은 저장하지 않는다.
+    pub fn create_sticky(&self, raw_body: &str, color: StickyColor, on_top: bool, bounds: Option<(i64, i64, i64, i64)>) -> Result<Memo> {
+        let body = normalize_body(raw_body);
+        if is_blank(&body) {
+            return Err(RpcError::empty("빈 메모는 저장하지 않습니다."));
+        }
+        let now = self.now();
+        let db = self.db()?;
+        let (x, y, w, h) = match bounds {
+            Some((x, y, w, h)) => (Some(x), Some(y), Some(w), Some(h)),
+            None => (None, None, None, None),
+        };
+        let id = db.tx(|| {
+            db.run("INSERT INTO memos (body, created_at, updated_at) VALUES (?, ?, ?)", params![body, now, now])?;
+            let id = db.last_insert_rowid();
+            self.enqueue(id, 1, now)?;
+            db.run(
+                "INSERT INTO stickies (memo_id, color, open, on_top, x, y, w, h, created_at, updated_at)
+                 VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+                params![id, color.as_str(), on_top, x, y, w, h, now, now],
+            )?;
+            Ok(id)
+        })?;
+        self.get_memo(id)?.ok_or_else(not_found)
+    }
+
+    /// 있는 메모를 바탕화면에 띄운다. 처음이면 스티커를 만들고(색은 color, 없으면 노랑), 이미 스티커면 연다.
+    pub fn open_sticky(&self, memo_id: i64, color: Option<StickyColor>) -> Result<Sticky> {
+        let now = self.now();
+        let db = self.db()?;
+        db.tx(|| {
+            self.require_memo(memo_id)?;
+            db.run(
+                "INSERT INTO stickies (memo_id, color, open, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
+                 ON CONFLICT (memo_id) DO UPDATE SET open = 1, updated_at = excluded.updated_at",
+                params![memo_id, color.unwrap_or_default().as_str(), now, now],
+            )?;
+            if let Some(c) = color {
+                db.run("UPDATE stickies SET color = ? WHERE memo_id = ?", params![c.as_str(), memo_id])?;
+            }
+            Ok(())
+        })?;
+        self.get_sticky(memo_id)?.ok_or_else(not_found)
+    }
+
+    pub fn update_sticky(&self, memo_id: i64, patch: &StickyPatch) -> Result<Sticky> {
+        let db = self.db()?;
+        db.tx(|| {
+            if !db.exists(
+                "SELECT 1 FROM stickies s JOIN memos m ON m.id = s.memo_id WHERE s.memo_id = ? AND m.deleted_at IS NULL",
+                [memo_id],
+            )? {
+                return Err(RpcError::not_found("스티커 메모를 찾을 수 없습니다."));
+            }
+            let now = self.now();
+            if let Some(c) = patch.color {
+                db.run("UPDATE stickies SET color = ?, updated_at = ? WHERE memo_id = ?", params![c.as_str(), now, memo_id])?;
+            }
+            if let Some(open) = patch.open {
+                db.run("UPDATE stickies SET open = ?, updated_at = ? WHERE memo_id = ?", params![open, now, memo_id])?;
+            }
+            if let Some(on_top) = patch.on_top {
+                db.run("UPDATE stickies SET on_top = ?, updated_at = ? WHERE memo_id = ?", params![on_top, now, memo_id])?;
+            }
+            if let Some((x, y, w, h)) = patch.bounds {
+                db.run("UPDATE stickies SET x = ?, y = ?, w = ?, h = ? WHERE memo_id = ?", params![x, y, w, h, memo_id])?;
+            }
+            Ok(())
+        })?;
+        self.get_sticky(memo_id)?.ok_or_else(not_found)
+    }
+
+    /// 스티커 떼기: 메모는 그대로 두고 스티커 정보(색·자리)만 지운다.
+    pub fn remove_sticky(&self, memo_id: i64) -> Result<()> {
+        self.db()?.run("DELETE FROM stickies WHERE memo_id = ?", [memo_id])?;
+        Ok(())
+    }
+
+    pub fn get_sticky(&self, memo_id: i64) -> Result<Option<Sticky>> {
+        self.db()?.get(&format!("{STICKY_SELECT} WHERE s.memo_id = ? AND m.deleted_at IS NULL"), [memo_id], sticky_row)
+    }
+
+    /// 지우지 않은 메모의 스티커(만든 순). `open_only` 면 바탕화면에 떠 있는 것만.
+    pub fn list_stickies(&self, open_only: bool) -> Result<Vec<Sticky>> {
+        self.db()?.all(
+            &format!("{STICKY_SELECT} WHERE m.deleted_at IS NULL AND (?1 = 0 OR s.open = 1) ORDER BY s.created_at, s.memo_id"),
+            [open_only],
+            sticky_row,
+        )
     }
 
     // ───────────────────────── 초안 ─────────────────────────
@@ -786,6 +943,7 @@ impl Store {
             tags,
             ai,
             related_count: row.related_count,
+            sticky: row.sticky.clone(),
         }
     }
 
