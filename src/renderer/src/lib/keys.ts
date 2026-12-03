@@ -35,7 +35,7 @@ const CODE_KEYS: Record<string, string> = {
 };
 
 /**
- * 키 입력을 Electron 단축키 문자열로(예: Control+Alt+N). 한글 자판이어도 물리 키(code)를 쓴다.
+ * 키 입력을 단축키 문자열로(Electron 형식, 예: Control+Alt+N). 한글 자판이어도 물리 키(code)를 쓴다.
  * 조합 키 없이 누른 글자, 조합 키만 누른 경우는 null.
  */
 export function toAccelerator(e: KeyboardEvent): string | null {

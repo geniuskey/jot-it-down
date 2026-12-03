@@ -1,13 +1,12 @@
 // 실제 Ollama 로 앱 화면에서 AI 흐름을 확인한다: OLLAMA_E2E=1 npx playwright test tests/e2e/ai.spec.ts
 import { expect, test } from '@playwright/test';
-import { core, jot, launch, visible, type Launched } from './app.ts';
+import { core, jot, launch, shot, supported, visible, type Launched } from './app.ts';
 
 const enabled = process.env.OLLAMA_E2E === '1';
 const baseUrl = process.env.OLLAMA_URL ?? 'http://localhost:11434';
-const shots = 'test-results/screens';
 
 test.describe.configure({ mode: 'serial' });
-test.skip(!enabled, 'OLLAMA_E2E=1 일 때만');
+test.skip(!enabled || !supported, 'OLLAMA_E2E=1 이고 Windows(WebView2)일 때만');
 
 let L: Launched;
 
@@ -41,7 +40,7 @@ test('설정에서 Ollama 를 연결한다', async () => {
   expect(s.ai.enabled).toBe(true);
   expect(s.ai.chatModel).not.toBe('');
   console.log('models:', s.ai.chatModel, '/', s.ai.embedModel);
-  await L.main.screenshot({ path: `${shots}/settings-ai.png` });
+  await shot(L.main, 'settings-ai');
   await L.main.keyboard.press('Escape');
 });
 
@@ -57,7 +56,7 @@ test('빈자리 메모가 있을 때 좌석 맞교환 메모를 추가하면 이
   await expect(related).toHaveCount(1, { timeout: 120_000 });
   await expect(related).toContainText('빈자리부터 이동 시작');
   await expect(L.main.getByTestId('editor-body')).toHaveValue('좌석 맞교환에 임시 빈자리를 사용');
-  await L.main.screenshot({ path: `${shots}/main-related.png` });
+  await shot(L.main, 'main-related');
 
   // 추천 항목에서 원문을 바로 연다.
   await related.click();
@@ -72,7 +71,7 @@ test('Ollama 가 꺼져도 쓰기·검색이 되고, 복구 뒤 다시 시도하
   const id = (await core<{ items: { id: number }[] }>(L.app, 'memo.list')).items[0].id;
   await jot(L.app, 'showMain', id);
   await expect(L.main.getByTestId('related')).toContainText('연결이 끊겨');
-  await L.main.screenshot({ path: `${shots}/main-offline.png` });
+  await shot(L.main, 'main-offline');
 
   await core(L.app, 'settings.update', { ai: { baseUrl } });
   await L.main.getByTestId('open-settings').click();

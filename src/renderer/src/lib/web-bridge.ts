@@ -2,7 +2,7 @@ import type { CoreEvent, RpcResponse, WindowSignal } from '@shared/types.ts';
 import type { Bridge } from './bridge.ts';
 
 /**
- * 브라우저 미리보기용 통로: 같은 core 를 HTTP 로 부른다(src/web/server.ts).
+ * 브라우저 미리보기용 통로: 같은 core 를 HTTP 로 부른다(crates/jot-preview).
  * 창 동작은 주소를 바꿔 흉내 낸다.
  */
 export function createWebBridge(view: string): Bridge {

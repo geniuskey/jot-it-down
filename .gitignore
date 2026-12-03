@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
+# Rust·Tauri 빌드 결과
+target/
+src-tauri/gen/

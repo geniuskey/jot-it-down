@@ -1,5 +1,7 @@
 # 일단적어 · Jot It Down
 
+<p><img src="resources/logo.svg" alt="일단적어 Jot It Down" width="400"></p>
+
 > 일단 적어. 나중에 몇 글자면 찾아.
 
 일단적어는 Windows용 개인 메모 앱입니다.
@@ -30,25 +32,27 @@
 
 | 부분 | 쓴 것 |
 | --- | --- |
-| 앱 | Electron 45. 창은 셋입니다: 새 메모, 검색, 메모 목록. 트레이와 전역 단축키를 씁니다. |
-| 화면 | Svelte 5, Vite (electron-vite) |
+| 앱 | Tauri 2 (Rust, Windows는 WebView2). 창은 셋입니다: 새 메모, 검색, 메모 목록. 트레이와 전역 단축키를 씁니다. |
+| 화면 | Svelte 5, Vite. 앱과는 Tauri `invoke`(`rpc`·`shell`)와 이벤트로 주고받습니다. |
 | 본문 | Markdown(markdown-it). HTML은 글자로 보이고, http(s) 링크만 기본 브라우저로 엽니다. 원문은 그대로 저장합니다. |
-| 저장 | Electron에 들어 있는 `node:sqlite`(SQLite 3.5x). 따로 설치하는 네이티브 모듈이 없습니다. |
+| 저장 | SQLite(rusqlite, 앱에 함께 빌드). 별도 런타임이 필요 없습니다. |
 | 검색 | FTS5 `trigram` 색인으로 3글자 이상을 찾습니다. 1~2글자는 `instr`로 찾습니다. 모든 결과는 다시 한 번 확인하고 강조 위치를 계산합니다. |
 | AI | Ollama `/api/embed`와 `/api/chat`(JSON schema)을 씁니다. 저장 뒤 메모마다 작업 하나를 대기열(`ai_jobs`)에 넣고 뒤에서 처리합니다. |
 
 ```
+crates/
+  jot-core/    DB, 검색, 메모·초안·태그, 내보내기, AI 작업자 (Tauri 의존 없음)
+    src/ai/    Ollama 클라이언트, 후보 고르기(글자 겹침·임베딩), 프롬프트, 작업자
+    tests/     cargo test: 검색, 메모, AI 파이프라인(가짜 Ollama), 내보내기
+  jot-preview/ 브라우저 미리보기 서버 (개발용, axum)
+src-tauri/     Tauri 앱: 창, 트레이, 단축키, 명령(rpc·shell)
 src/
-  core/        DB, 검색, 메모·초안·태그, 내보내기, AI 작업자 (Electron 의존 없음)
-    ai/        Ollama 클라이언트, 후보 고르기(글자 겹침·임베딩), 프롬프트, 작업자
-  main/        Electron 메인: 창, 트레이, 단축키, IPC
-  preload/     window.jot 브리지 (contextIsolation + sandbox)
   renderer/    Svelte 화면: Capture(새 메모), Search(검색), Main(목록·편집·설정)
-  web/         브라우저 미리보기 서버 (개발용)
-  shared/      타입, RPC 정의
+  shared/      타입, RPC 정의, Markdown 한 줄 요약
+resources/     아이콘·로고 원본(SVG). npm run icons 로 PNG·ICO를 다시 만든다
 tests/
-  core/        vitest: 검색, 메모, AI 파이프라인(가짜 Ollama), 내보내기
-  e2e/         Playwright + Electron: 인수 시나리오
+  renderer/    vitest: Markdown 보기·편집 도우미
+  e2e/         Playwright + WebView2(CDP): 인수 시나리오 (Windows 전용)
 ```
 
 ### AI 처리 규칙
@@ -63,27 +67,27 @@ tests/
 
 ## 개발
 
-Node 24 이상이 필요합니다. 브라우저 미리보기 서버는 TypeScript를 바로 실행하므로 Node 26이 편합니다.
+Node 24 이상과 Rust(stable, [rustup](https://rustup.rs))가 필요합니다. Windows에는 Visual Studio C++ 빌드 도구가 있어야 합니다([Tauri 준비물](https://v2.tauri.app/start/prerequisites/)).
 
 ```sh
 npm install
-npx install-electron        # Electron 바이너리를 미리 받는다(처음 한 번)
-npm run dev                 # 개발 실행
+npm run dev                 # 개발 실행 (Vite + Tauri)
 npm run check               # 타입 검사 (tsc + svelte-check)
-npm test                    # core 테스트
-npm run test:e2e            # 빌드 후 Electron E2E
-npm run dist:win            # Windows 설치본·zip → release/
+npm test                    # vitest(화면) + cargo test(core·앱)
+npm run test:e2e            # 빌드 후 앱 E2E (Windows 전용)
+npm run dist:win            # Windows 설치본 → target/release/bundle/nsis/
+npm run icons               # resources/*.svg 로 아이콘 다시 만들기
 ```
 
 - 개발 중 데이터는 `JOT_DATA_DIR=<폴더>`로 다른 곳에 둘 수 있습니다.
-- `npm run dist:win`은 Apple Silicon Mac에서도 Windows 설치본을 만듭니다.
-- 태그를 푸시하면(`v*`) GitHub Actions가 Windows에서 검사, 테스트, E2E를 돌린 뒤 Release를 만듭니다.
+- `npm run dev`는 macOS에서도 돌아갑니다(트레이·단축키 포함). Windows 설치본은 Windows에서 만듭니다.
+- `main`에 푸시하면 GitHub Actions가 Windows에서 검사, 테스트, 빌드, E2E를 돌리고 설치본과 zip을 artifact로 올립니다. 태그(`v*`)를 푸시하면 Release도 만듭니다.
 
 ### 실제 Ollama로 확인
 
 ```sh
 OLLAMA_URL=http://<mac>:11434 OLLAMA_CHAT=qwen3.8:27b-mlx npm run test:ollama   # core: 4개 주제, 관련/무관 판정
-OLLAMA_E2E=1 OLLAMA_URL=http://<mac>:11434 npx playwright test tests/e2e/ai.spec.ts   # 앱 화면
+OLLAMA_E2E=1 OLLAMA_URL=http://<mac>:11434 npx playwright test tests/e2e/ai.spec.ts   # 앱 화면 (Windows)
 ```
 
 ### 브라우저 미리보기
@@ -92,4 +96,4 @@ OLLAMA_E2E=1 OLLAMA_URL=http://<mac>:11434 npx playwright test tests/e2e/ai.spec
 npm run preview:web        # http://127.0.0.1:4310 (데이터: .data/web-preview)
 ```
 
-Electron 없이 같은 화면을 브라우저에서 띄웁니다. 전역 단축키, 트레이, 파일 대화상자는 없습니다. 원격에서 볼 때는 `tailscale serve --bg --https=4310 http://127.0.0.1:4310`으로 tailnet에만 엽니다.
+앱 창 없이 같은 화면과 같은 core(Rust)를 브라우저에서 띄웁니다. 전역 단축키, 트레이, 파일 대화상자는 없습니다. 원격에서 볼 때는 `tailscale serve --bg --https=4310 http://127.0.0.1:4310`으로 tailnet에만 엽니다.

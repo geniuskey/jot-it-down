@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { core, jot, launch, newDataDir, visible, type Launched } from './app.ts';
-
-const shots = 'test-results/screens';
+import { core, jot, launch, newDataDir, shot, supported, visible, type Launched } from './app.ts';
 
 test.describe.configure({ mode: 'serial' });
+test.skip(!supported, 'Windows(WebView2)에서만 앱 창을 몰 수 있다');
 
 let L: Launched;
 const dataDir = newDataDir();
@@ -24,7 +23,7 @@ test('전역 단축키 동작으로 빈 입력창이 열리고 커서가 본문�
   const input = L.capture.getByTestId('capture-input');
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('');
-  await L.capture.screenshot({ path: `${shots}/capture-empty.png` });
+  await shot(L.capture, 'capture-empty');
 });
 
 test('공백뿐인 입력은 저장하지 않는다', async () => {
@@ -82,11 +81,7 @@ test('입력 중 닫아도 초안으로 남고, 다음 새 메모는 빈 화면�
   await jot(L.app, 'openCapture');
   await expect(L.capture.getByTestId('capture-input')).toHaveValue('');
   await L.capture.keyboard.insertText('창 닫기로 끝낸 초안');
-  await L.app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL().includes('view=capture'))!
-      .close();
-  });
+  await jot(L.app, 'close', 'capture');
   await expect.poll(() => visible(L.app, 'capture')).toBe(false);
   await expect.poll(async () => (await core<unknown[]>(L.app, 'draft.list')).length).toBe(2);
 
@@ -94,7 +89,7 @@ test('입력 중 닫아도 초안으로 남고, 다음 새 메모는 빈 화면�
   const input = L.capture.getByTestId('capture-input');
   await expect(input).toHaveValue('');
   await L.capture.getByRole('button', { name: /초안 2/ }).click();
-  await L.capture.screenshot({ path: `${shots}/capture-drafts.png` });
+  await shot(L.capture, 'capture-drafts');
   await L.capture.getByRole('button', { name: /쓰다 만 생각/ }).click();
   await expect(input).toHaveValue('쓰다 만 생각: 좌석 맞교환');
   await input.press('End');
@@ -116,7 +111,7 @@ test('검색창에서 화상카로 찾고 강조하며, Enter 로 연다', async
   await expect(hit).toHaveCount(1);
   await expect(hit.locator('mark')).toHaveText('화상카');
   await expect(hit).toContainText('반도체열화상카메라');
-  await L.search.screenshot({ path: `${shots}/search.png` });
+  await shot(L.search, 'search');
   await L.search.keyboard.press('Enter');
   await expect.poll(() => visible(L.app, 'search')).toBe(false);
   await expect.poll(() => visible(L.app, 'main')).toBe(true);
@@ -141,18 +136,11 @@ test('메모를 고치면 새 내용으로 검색되고, 지우면 빠지며 되
   expect(await core<unknown[]>(L.app, 'search', { query: '(수정)' })).toHaveLength(0);
   await L.main.getByRole('button', { name: '되돌리기' }).click();
   await expect.poll(async () => (await core<unknown[]>(L.app, 'search', { query: '(수정)' })).length).toBe(1);
-  await L.main.screenshot({ path: `${shots}/main.png` });
+  await shot(L.main, 'main');
 });
 
 test('Markdown 으로 적으면 목록을 이어 주고, 메모 화면에서 보기·할 일 체크·고치기를 한다', async () => {
-  // 링크는 실제 브라우저 대신 기록만 한다.
-  await L.app.evaluate(({ shell }) => {
-    (globalThis as { __opened?: string[] }).__opened = [];
-    shell.openExternal = async (url: string) => {
-      (globalThis as unknown as { __opened: string[] }).__opened.push(url);
-    };
-  });
-
+  // E2E 모드의 앱은 링크를 실제 브라우저로 열지 않고 기록만 한다.
   await jot(L.app, 'openCapture');
   const input = L.capture.getByTestId('capture-input');
   await expect(input).toHaveValue('');
@@ -184,7 +172,7 @@ test('Markdown 으로 적으면 목록을 이어 주고, 메모 화면에서 보
   const view = L.main.getByTestId('editor-view');
   await expect(view.locator('h1')).toHaveText('장보기');
   await expect(view.locator('input.task-box')).toHaveCount(2);
-  await L.main.screenshot({ path: `${shots}/main-markdown.png` });
+  await shot(L.main, 'main-markdown');
 
   // 체크하면 원문의 [ ] 가 [x] 로 바뀌어 저장된다.
   await view.locator('input.task-box').first().click();
@@ -195,7 +183,7 @@ test('Markdown 으로 적으면 목록을 이어 주고, 메모 화면에서 보
 
   // 링크는 기본 브라우저로 연다.
   await view.locator('a').click();
-  await expect.poll(() => L.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened)).toEqual([
+  await expect.poll(() => jot<string[]>(L.app, 'opened')).toEqual([
     'https://example.com/list',
   ]);
   await expect(view).toBeVisible();
@@ -231,7 +219,7 @@ test('설정에서 단축키 상태를 확인하고 바꿀 수 있다', async ()
   await expect.poll(async () => (await jot<{ capture: { accelerator: string; registered: boolean } }>(L.app, 'shortcutStatus')).capture).toEqual(
     { accelerator: 'Control+Alt+Shift+J', registered: true },
   );
-  await L.main.screenshot({ path: `${shots}/settings.png` });
+  await shot(L.main, 'settings');
   await L.main.keyboard.press('Escape');
 });
 

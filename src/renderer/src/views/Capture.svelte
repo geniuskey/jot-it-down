@@ -240,7 +240,8 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="capture" class:saved={status === 'saved'}>
-  <header class="bar">
+  <!-- 테두리 없는 창: 머리띠를 끌어 옮긴다(단추·입력란은 제외). -->
+  <header class="bar" data-tauri-drag-region="deep">
     <span class="brand">일단적어</span>
     <span class="grow"></span>
     {#if otherDrafts.length}
@@ -320,11 +321,7 @@
     gap: 6px;
     height: 34px;
     padding: 0 6px 0 14px;
-    -webkit-app-region: drag;
     user-select: none;
-  }
-  .bar button {
-    -webkit-app-region: no-drag;
   }
   .brand {
     font-size: 12px;

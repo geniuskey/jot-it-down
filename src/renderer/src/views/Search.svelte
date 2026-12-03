@@ -120,7 +120,8 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="palette">
-  <header class="bar">
+  <!-- 테두리 없는 창: 머리띠를 끌어 옮긴다(단추·입력란은 제외). -->
+  <header class="bar" data-tauri-drag-region="deep">
     <svg class="glass" viewBox="0 0 20 20" aria-hidden="true"
       ><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2" /><path
         d="m13 13 4.5 4.5"
@@ -224,7 +225,6 @@
     padding: 0 16px;
     height: 58px;
     border-bottom: 1px solid var(--border);
-    -webkit-app-region: drag;
   }
   .glass {
     width: 20px;
@@ -239,7 +239,6 @@
     outline: none;
     background: transparent;
     font-size: 19px;
-    -webkit-app-region: no-drag;
   }
   input::placeholder {
     color: var(--faint);

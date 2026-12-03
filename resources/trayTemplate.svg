@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- macOS 메뉴 막대용 템플릿(검정 + 투명만 쓴다) -->
+  <path fill="#000" fill-rule="evenodd" d="M8 4H24A4 4 0 0 1 28 8V24A4 4 0 0 1 24 28H8A4 4 0 0 1 4 24V8A4 4 0 0 1 8 4ZM8 6.6A1.4 1.4 0 0 0 6.6 8V24A1.4 1.4 0 0 0 8 25.4H24A1.4 1.4 0 0 0 25.4 24V8A1.4 1.4 0 0 0 24 6.6Z"/>
+  <rect x="9.5" y="9.5" width="13" height="2.4" rx="1.2" fill="#000"/>
+  <path d="M11.8 14H23L22.2 18.6H11Z" fill="#000" stroke="#000" stroke-width="0.8" stroke-linejoin="round"/>
+  <rect x="9.5" y="20.6" width="8" height="2.4" rx="1.2" fill="#000"/>
+</svg>

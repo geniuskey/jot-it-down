@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "앱의 세 창(main·capture·search)이 이벤트를 듣고, 테두리 없는 창을 끌어 옮긴다. 데이터·창 동작은 앱 명령(rpc·shell)으로만 한다.",
+  "windows": [
+    "main",
+    "capture",
+    "search"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging"
+  ]
+}

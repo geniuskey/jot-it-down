@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 320">
+  <!-- 일단적어 로고: 아이콘 + 이름. 글자는 설치된 글꼴로 그린다. -->
+  <style>
+    .name { fill: #22201c; font: 800 132px "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; letter-spacing: -4px; }
+    .sub { fill: #7a756b; font: 600 44px "Pretendard", "Apple SD Gothic Neo", "Segoe UI", "Helvetica Neue", Arial, sans-serif; letter-spacing: 1px; }
+    .hl { fill: #ffe066; }
+    @media (prefers-color-scheme: dark) {
+      .name { fill: #ecebe7; }
+      .sub { fill: #a29e95; }
+      .hl { fill: #8a6d00; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#4a66f2"/>
+      <stop offset="1" stop-color="#2238b4"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f4f2eb"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(16 16) scale(0.28125)">
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <rect x="224" y="232" width="576" height="608" rx="76" fill="#0c1a70" opacity="0.34"/>
+  <rect x="224" y="208" width="576" height="608" rx="76" fill="url(#paper)"/>
+  
+  <path d="M398 446H726L700 578H372Z" fill="#ffd22e" stroke="#ffd22e" stroke-width="24" stroke-linejoin="round"/>
+  <rect x="304" y="330" width="416" height="60" rx="30" fill="#2b3566"/>
+  <rect x="304" y="482" width="416" height="60" rx="30" fill="#2b3566"/>
+  <rect x="304" y="634" width="248" height="60" rx="30" fill="#2b3566" opacity="0.5"/>
+</g>
+  <!-- '적어' 아래에 형광펜 -->
+  <rect class="hl" x="476" y="150" width="268" height="56" rx="10"/>
+  <text class="name" x="330" y="196">일단적어</text>
+  <text class="sub" x="336" y="272">Jot It Down</text>
+</svg>
